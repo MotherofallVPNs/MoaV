@@ -205,6 +205,10 @@ jobs:
         run: bash tests/nettune-template-test.sh
       - name: PID-1 reaper on orphan-inheriting containers
         run: bash tests/zombie-reaper-test.sh
+      - name: snowflake bandwidth limit is scoped to Snowflake (stubbed tc/nft)
+        run: bash tests/snowflake-shaper-test.sh
+      - name: snowflake bandwidth limit on a real kernel (ifb + cake, iperf3)
+        run: bash tests/snowflake-shaper-test.sh --live
       - name: doctor host (load/swap/zombies) + check wiring
         run: bash tests/hostload-test.sh
       - name: self-signed TLS note (fresh-install cert warning)
