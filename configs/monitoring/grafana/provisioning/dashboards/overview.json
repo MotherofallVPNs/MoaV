@@ -53,7 +53,7 @@
       "targets": [
         {
           "refId": "A",
-          "expr": "(singbox_active_users)+(xray_active_users)+(sum(wireguard_peer_active))+(sum(amneziawg_peer_active))+(telemt_api_connections_current)",
+          "expr": "(sum(singbox_active_users) or vector(0)) + (sum(xray_active_users) or vector(0)) + (sum(wireguard_peer_active) or vector(0)) + (sum(amneziawg_peer_active) or vector(0)) + (sum(telemt_api_connections_current) or vector(0))",
           "datasource": {
             "type": "prometheus",
             "uid": "prometheus"
@@ -61,7 +61,7 @@
           "instant": true
         }
       ],
-      "description": "Sum of active users/peers/connections across every protocol engine.",
+      "description": "Sum of active users/peers/connections across every protocol engine. A protocol that is switched off counts as zero instead of blanking the tile.",
       "options": {
         "reduceOptions": {
           "calcs": [
@@ -98,7 +98,7 @@
       "targets": [
         {
           "refId": "A",
-          "expr": "(sum(rate(singbox_protocol_bytes_up[$__rate_interval]))+sum(rate(singbox_protocol_bytes_down[$__rate_interval])))+(rate(xray_upload_bytes_total[$__rate_interval])+rate(xray_download_bytes_total[$__rate_interval]))+(sum(rate(wireguard_peer_transfer_rx_bytes[$__rate_interval]))+sum(rate(wireguard_peer_transfer_tx_bytes[$__rate_interval])))+(sum(rate(amneziawg_peer_transfer_rx_bytes[$__rate_interval]))+sum(rate(amneziawg_peer_transfer_tx_bytes[$__rate_interval])))",
+          "expr": "(sum(rate(singbox_protocol_bytes_up[$__rate_interval])) or vector(0)) + (sum(rate(singbox_protocol_bytes_down[$__rate_interval])) or vector(0)) + (sum(rate(xray_inbound_upload_bytes[$__rate_interval])) or vector(0)) + (sum(rate(xray_inbound_download_bytes[$__rate_interval])) or vector(0)) + (sum(rate(wireguard_peer_transfer_rx_bytes[$__rate_interval])) or vector(0)) + (sum(rate(wireguard_peer_transfer_tx_bytes[$__rate_interval])) or vector(0)) + (sum(rate(amneziawg_peer_transfer_rx_bytes[$__rate_interval])) or vector(0)) + (sum(rate(amneziawg_peer_transfer_tx_bytes[$__rate_interval])) or vector(0))",
           "datasource": {
             "type": "prometheus",
             "uid": "prometheus"
@@ -117,7 +117,8 @@
         "colorMode": "none",
         "graphMode": "area",
         "textMode": "auto"
-      }
+      },
+      "description": "Up plus down throughput of your VPN users across sing-box, Xray, WireGuard and AmneziaWG. The Conduit and Snowflake bridges are not included; see the Research dashboard for those."
     },
     {
       "id": 4,
@@ -334,7 +335,7 @@
         },
         {
           "refId": "B",
-          "expr": "rate(xray_upload_bytes_total[$__rate_interval])+rate(xray_download_bytes_total[$__rate_interval])",
+          "expr": "sum(rate(xray_inbound_upload_bytes[$__rate_interval]))+sum(rate(xray_inbound_download_bytes[$__rate_interval]))",
           "legendFormat": "xray",
           "datasource": {
             "type": "prometheus",
@@ -1021,7 +1022,7 @@
       "targets": [
         {
           "refId": "A",
-          "expr": "sum by (name)(rate(container_network_receive_bytes_total{name=~\"moav-(sing-box|xray|wireguard|amneziawg|telemt|trusttunnel|dnstt|masterdns|slipstream|gooserelay|conduit|snowflake)\"}[$__rate_interval]))",
+          "expr": "sum by (name)(rate(container_network_receive_bytes_total{name=~\"moav-(sing-box|xray|wireguard|amneziawg|telemt|trusttunnel|dnstt|masterdns|slipstream|gooserelay|conduit)\"}[$__rate_interval]))",
           "datasource": {
             "type": "prometheus",
             "uid": "prometheus"
@@ -1029,8 +1030,8 @@
           "legendFormat": "{{name}} rx"
         },
         {
-          "refId": "A",
-          "expr": "sum by (name)(rate(container_network_transmit_bytes_total{name=~\"moav-(sing-box|xray|wireguard|amneziawg|telemt|trusttunnel|dnstt|masterdns|slipstream|gooserelay|conduit|snowflake)\"}[$__rate_interval]))",
+          "refId": "B",
+          "expr": "sum by (name)(rate(container_network_transmit_bytes_total{name=~\"moav-(sing-box|xray|wireguard|amneziawg|telemt|trusttunnel|dnstt|masterdns|slipstream|gooserelay|conduit)\"}[$__rate_interval]))",
           "datasource": {
             "type": "prometheus",
             "uid": "prometheus"
@@ -1038,7 +1039,7 @@
           "legendFormat": "{{name}} tx"
         }
       ],
-      "description": "Container network throughput."
+      "description": "Container network throughput. Snowflake is left out: it uses the host's network, so its container counters are the whole server's interfaces, not its own traffic."
     },
     {
       "id": 16,
@@ -1068,7 +1069,7 @@
       },
       "fieldConfig": {
         "defaults": {
-          "unit": "bytes"
+          "unit": "decbytes"
         },
         "overrides": []
       },
@@ -1121,7 +1122,7 @@
       },
       "fieldConfig": {
         "defaults": {
-          "unit": "bytes"
+          "unit": "decbytes"
         },
         "overrides": [
           {

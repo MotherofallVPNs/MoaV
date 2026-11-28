@@ -1,0 +1,247 @@
+#!/bin/bash
+# Behavioural gate: run the dashboards' own queries through the REAL PromQL
+# engine (promtool, pinned to .env.example) on synthetic series.
+#
+# The static checks cannot tell a right query from a plausible one. Two scenarios:
+#  1. Snowflake per-country. Wrong twice: increase() missed every country's first
+#     connection, then max_over_time() ignored the time picker. Has both traps
+#     plus a proxy restart and a failed scrape at the edge of the range.
+#  2. Traffic totals. The Research totals must equal the per-protocol dashboards'
+#     tiles on the same data, across an engine restart, with Snowflake's
+#     1000-byte units scaled once.
+#
+# Downloads promtool once (cached). In CI a download failure is fatal; run
+# locally without network it SKIPs (tests/dashboard-timerange-test.sh still runs).
+set -uo pipefail
+
+ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+DASHDIR="$ROOT/configs/monitoring/grafana/provisioning/dashboards"
+DASH="$DASHDIR/snowflake.json"
+pass=0; fail=0
+ok()   { printf '  ok    %s\n' "$1"; pass=$((pass+1)); }
+bad()  { printf '  FAIL  %s\n' "$1"; fail=$((fail+1)); }
+skip() { printf '  SKIP  %s\n' "$1"; }
+
+echo "dashboards: queries on the real PromQL engine"
+
+VER="$(grep -E '^PROMETHEUS_VERSION=' "$ROOT/.env.example" | head -1 | cut -d= -f2 | tr -d ' ')"
+[ -n "$VER" ] || { echo "cannot read PROMETHEUS_VERSION from .env.example"; exit 1; }
+echo "  pinned prometheus: $VER"
+
+promtool="$(command -v promtool || true)"
+if [ -z "$promtool" ]; then
+    os="$(uname -s | tr '[:upper:]' '[:lower:]')"; arch="$(uname -m)"
+    case "$arch" in x86_64|amd64) arch=amd64 ;; aarch64|arm64) arch=arm64 ;; *) skip "unsupported arch $arch"; echo "PASSED (skipped)"; exit 0 ;; esac
+    case "$os" in linux|darwin) : ;; *) skip "unsupported os $os"; echo "PASSED (skipped)"; exit 0 ;; esac
+    url="https://github.com/prometheus/prometheus/releases/download/v${VER}/prometheus-${VER}.${os}-${arch}.tar.gz"
+    cache="${PROMTOOL_BIN_CACHE:-/tmp/promtool-bin-cache}"; mkdir -p "$cache"
+    promtool="$cache/promtool-${VER}-${os}-${arch}"
+    if [ ! -x "$promtool" ]; then
+        tmp="$(mktemp -d)"; got=""
+        for _ in 1 2 3; do
+            if curl -fsSL --retry 2 -o "$tmp/prom.tar.gz" "$url"; then got=1; break; fi
+            sleep 2
+        done
+        if [ -z "$got" ]; then
+            rm -rf "$tmp"
+            if [ -n "${CI:-}" ]; then bad "could not download $url"; echo "FAILED (1 failed, $pass passed)"; exit 1; fi
+            skip "no network to fetch promtool (the static dashboard test still covers you)"; echo "PASSED (skipped)"; exit 0
+        fi
+        tar -xzf "$tmp/prom.tar.gz" -C "$tmp"
+        found="$(find "$tmp" -type f -name promtool | head -1)"
+        [ -n "$found" ] || { rm -rf "$tmp"; bad "promtool not found in tarball"; echo "FAILED"; exit 1; }
+        cp "$found" "$promtool"; chmod 755 "$promtool"; rm -rf "$tmp"
+    fi
+fi
+"$promtool" --version >/dev/null 2>&1 && ok "promtool runs" || { bad "promtool won't run"; echo "FAILED"; exit 1; }
+
+work="$(mktemp -d)"; trap 'rm -rf "$work"' EXIT
+echo "groups: []" > "$work/rules.yml"
+
+# One sample a minute. The range under test is the last hour (t60..t120) and the
+# proxy restarts at t90, so every country series goes stale and comes back at 1.
+python3 - "$DASH" "$work/test.yml" <<'PY' || { bad "could not build the promtool scenario"; echo "FAILED"; exit 1; }
+import json, sys
+d = json.load(open(sys.argv[1]))
+def expr(title):
+    e = next(t["expr"] for p in d["panels"] if p.get("title") == title for t in p["targets"])
+    return e.replace("$__range", "60m").replace("$__interval", "10m")
+pie, reached = expr("Share of Connections by Country (top 10)"), expr("Countries Reached")
+bars = "sum_over_time((%s)[60m:10m]) > 0" % expr("Connections by Country over Time")
+
+M = "tor_snowflake_proxy_connections_total"
+series = {
+    # 100 before the range, +3 in it, restart, back with 2 more: 5 (not 103, not 2)
+    "US": "100x64 101x6 102x15 103x1 stale _x6 1x13 2x9",
+    # first seen inside the range, 4 before the restart and 3 after: 7
+    "IR": "_x69 1x4 2x4 3x4 4x5 stale _x9 1x7 2x9 3x2",
+    # a single connection: the series is born at 1 and never moves
+    "ZZ": "_x109 1x10",
+    # 40 before the range, nothing in it: must not appear
+    "OLD": "40x89 stale",
+    # one before the restart, one after: the reset is invisible (1 -> 1)
+    "RB": "_x79 1x9 stale _x14 1x15",
+    # geoip miss: charted as Unknown, never counted as a country
+    "??": "_x63 1x25 stale",
+    # scrape fails exactly as the range opens; +2 in range, not 52
+    "GP": "50x58 stale stale 50x20 51x20 52x19",
+}
+# Eight busier countries, first seen after the restart with 11..18 connections,
+# push the pie past ten named countries so the smallest three fold into Other.
+BUSY = {"C%02d" % k: k for k in range(11, 19)}
+for c, k in BUSY.items():
+    series[c] = "_x100 1+1x%d %dx%d" % (k - 1, k, 20 - k)
+y = json.dumps
+out = ["rule_files: [rules.yml]", "evaluation_interval: 1m", "tests:", "  - interval: 1m", "    input_series:"]
+for c, v in series.items():
+    out += ["      - series: %s" % y('%s{country="%s"}' % (M, c)), "        values: %s" % y(v)]
+out.append("    promql_expr_test:")
+def case(e, want):
+    out.extend(["      - expr: %s" % y(e), "        eval_time: 120m", "        exp_samples:"])
+    for labels, val in want:
+        out.extend(["          - labels: %s" % y(labels), "            value: %s" % val])
+country = lambda c, v: ('{country="%s"}' % c, v)
+busy = [country(c, k) for c, k in BUSY.items()]
+# RB reads 1 in the range total (documented blind spot) and 2 in the bars.
+# Top ten = the eight busy ones, IR and US. Other = GP 2 + ZZ 1 + RB 1: folded, not dropped.
+case(pie, busy + [country("IR", 7), country("US", 5), country("Other", 4), country("Unknown", 1)])
+case("sum(%s)" % pie, [("{}", sum(BUSY.values()) + 5 + 7 + 1 + 1 + 1 + 2)])   # every connection, once
+case(reached, [("{}", 13)])
+case(bars, busy + [country("US", 5), country("IR", 7), country("ZZ", 1), country("RB", 2),
+                   country("Unknown", 1), country("GP", 2)])
+open(sys.argv[2], "w").write("\n".join(out) + "\n")
+PY
+
+res="$( cd "$work" && "$promtool" test rules test.yml 2>&1 )"; rc=$?
+if [ "$rc" -eq 0 ]; then
+    ok "pie counts in-range connections across a restart (first-seen, pre-existing, failed scrape)"
+    ok "pie keeps the top ten and folds the rest into Other without losing a connection"
+    ok "Countries Reached leaves out the geoip-miss bucket"
+    ok "the per-interval bars add up to the same per-country totals"
+else
+    bad "a per-country query returns the wrong numbers:"
+    printf '%s\n' "$res" | sed 's/^/        /' | cut -c1-400
+fi
+
+# --- scenario 2: traffic totals reconcile across dashboards ---------------------
+# Every engine moves bytes at a steady rate and restarts once inside the range.
+# The expected figures are worked out here from the same samples, so the test
+# fails if a dashboard reads a different counter, scales it differently, or
+# differences a sum instead of summing differences.
+python3 - "$DASHDIR" "$work/traffic.yml" <<'PY' || { bad "could not build the traffic scenario"; echo "FAILED"; exit 1; }
+import json, os, sys
+D = sys.argv[1]
+def load(fn): return json.load(open(os.path.join(D, fn)))
+def panels(d):
+    for p in d["panels"]:
+        yield p
+        for n in p.get("panels", []): yield n
+def expr(d, title, ref=None):
+    for p in panels(d):
+        if p.get("title") == title:
+            for t in p["targets"]:
+                if ref in (None, t["refId"]):
+                    return t["expr"].replace("$__range", "60m")
+    raise SystemExit("panel not found: %s" % title)
+
+N = 121                                        # one sample a minute, t0..t120
+def counter(per_min, restart=None):
+    v, out = 0, []
+    for t in range(N):
+        if t == restart: v = 0
+        out.append(v); v += per_min
+    return out
+def increase(vals):
+    """What increase(x[60m]) returns at t120: samples t61..t120, reset-corrected, extrapolated."""
+    w = vals[61:121]
+    s = sum(b - a if b >= a else b for a, b in zip(w, w[1:]))
+    return s * 60.0 / 59.0
+
+S = {}                                         # series -> samples
+def add(name, per_min, restart=None): S[name] = counter(per_min, restart)
+add('singbox_protocol_bytes_up{protocol="vless/vless-reality-in"}', 1000, 90)
+add('singbox_protocol_bytes_down{protocol="vless/vless-reality-in"}', 9000, 90)
+add('singbox_protocol_bytes_up{protocol="hysteria2/hysteria2-in"}', 200, 90)
+add('singbox_protocol_bytes_down{protocol="hysteria2/hysteria2-in"}', 3000, 90)
+add('xray_inbound_upload_bytes{inbound="vless-xhttp-reality"}', 500, 80)
+add('xray_inbound_download_bytes{inbound="vless-xhttp-reality"}', 4000, 80)
+add('wireguard_peer_transfer_rx_bytes{name="a"}', 30)
+add('wireguard_peer_transfer_tx_bytes{name="a"}', 70)
+add('wireguard_peer_transfer_rx_bytes{name="b"}', 10, 100)
+add('wireguard_peer_transfer_tx_bytes{name="b"}', 20, 100)
+add('amneziawg_peer_transfer_rx_bytes{name="a"}', 40)
+add('amneziawg_peer_transfer_tx_bytes{name="a"}', 60)
+add('conduit_bytes_uploaded', 800, 70)
+add('conduit_bytes_downloaded', 7000, 70)
+# Snowflake counts in units of 1000 bytes: 2 and 5 "KB" a minute
+add('tor_snowflake_proxy_traffic_outbound_bytes_total', 2, 95)
+add('tor_snowflake_proxy_traffic_inbound_bytes_total', 5, 95)
+# The trap: Xray's sum-of-users total dips from 900000 to 400 when a user comes
+# back after the restart. increase() of it would read that as +400 on a reset.
+S['xray_upload_bytes_total'] = [900000 if t < 80 else 400 + 500 * (t - 80) for t in range(N)]
+
+inc = lambda *names: sum(increase(S[n]) * (1000 if "snowflake" in n else 1) for n in names)
+pick = lambda sub: [n for n in S if sub in n and "bytes_total{" not in n and n != "xray_upload_bytes_total"]
+want = {
+    "sing-box":  inc(*pick("singbox_")),
+    "xray":      inc(*pick("xray_inbound")),
+    "WireGuard": inc(*pick("wireguard_")),
+    "AmneziaWG": inc(*pick("amneziawg_")),
+    "Conduit (bridge)":   inc(*pick("conduit_")),
+    "Snowflake (bridge)": inc(*pick("snowflake")),
+}
+total = sum(want.values())
+vpn = sum(want[k] for k in ("sing-box", "xray", "WireGuard", "AmneziaWG"))
+
+r, sb, xr, wg, awg = (load(f) for f in ("research.json", "singbox.json", "xray.json", "wireguard.json", "amneziawg.json"))
+y = json.dumps
+# fuzzy_compare: the extrapolated figures differ from Python's in the last float digit
+out = ["rule_files: [rules.yml]", "evaluation_interval: 1m", "fuzzy_compare: true", "tests:", "  - interval: 1m",
+       "    input_series:"]
+for name, vals in S.items():
+    out += ["      - series: %s" % y(name), "        values: %s" % y(" ".join(str(v) for v in vals))]
+out.append("    promql_expr_test:")
+def case(e, want):
+    out.extend(["      - expr: %s" % y(e), "        eval_time: 120m", "        exp_samples:"])
+    for labels, val in want:
+        out.extend(["          - labels: %s" % y(labels), "            value: %r" % val])
+
+# Research: tile, bridges split, engine pie, and the per-protocol table's Total column.
+case(expr(r, "Total protocol traffic"), [("{}", total)])
+case(expr(r, "Your VPN users"), [("{}", vpn)])
+case(expr(r, "Bridges (Conduit + Snowflake)"), [("{}", total - vpn)])
+case(expr(r, "Traffic by engine (selected range)"), [('{proto="%s"}' % k, v) for k, v in want.items()])
+case("sum(%s)" % expr(r, "Traffic by protocol (selected range)", "C"), [("{}", total)])
+case(expr(r, "Traffic by protocol (selected range)", "C"), [
+    ('{proto="vless-reality", via="sing-box"}', inc(*pick('protocol="vless/'))),
+    ('{proto="hysteria2", via="sing-box"}', inc(*pick('protocol="hysteria2/'))),
+    ('{proto="vless-xhttp-reality", via="xray"}', want["xray"]),
+    ('{proto="WireGuard", via="WireGuard"}', want["WireGuard"]),
+    ('{proto="AmneziaWG", via="AmneziaWG"}', want["AmneziaWG"]),
+    ('{proto="Conduit (bridge)", via="Conduit"}', want["Conduit (bridge)"]),
+    ('{proto="Snowflake (bridge)", via="Snowflake"}', want["Snowflake (bridge)"]),
+])
+case(expr(r, "Snowflake relayed (range)"), [("{}", want["Snowflake (bridge)"])])
+# The engine dashboards' own tiles add up to the same figures.
+both = lambda d, a, b: "(%s) + (%s)" % (expr(d, a), expr(d, b))
+case(both(sb, "Uploaded (range)", "Downloaded (range)"), [("{}", want["sing-box"])])
+case(expr(xr, "Total Traffic (range)"), [("{}", want["xray"])])
+case(both(xr, "Uploaded (range)", "Downloaded (range)"), [("{}", want["xray"])])
+case(both(wg, "Received (range)", "Sent (range)"), [("{}", want["WireGuard"])])
+case(both(awg, "Received (range)", "Sent (range)"), [("{}", want["AmneziaWG"])])
+open(sys.argv[2], "w").write("\n".join(out) + "\n")
+PY
+
+res="$( cd "$work" && "$promtool" test rules traffic.yml 2>&1 )"; rc=$?
+if [ "$rc" -eq 0 ]; then
+    ok "Research's total, VPN/bridge split, engine pie and protocol table agree with each other"
+    ok "each engine dashboard's range tiles equal its slice on Research, across a restart"
+    ok "Snowflake's 1000-byte counters are scaled to bytes exactly once"
+else
+    bad "a traffic total does not reconcile:"
+    printf '%s\n' "$res" | sed 's/^/        /' | cut -c1-600
+fi
+
+echo ""
+echo "  passed: $pass   failed: $fail"
+[ "$fail" -eq 0 ] || exit 1

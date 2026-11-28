@@ -110,7 +110,7 @@ print("RAW=%s" % (raw or "none"))
 def expr(title):
     return next((t.get("expr", "") for p in d["panels"] if p.get("title") == title
                  for t in p.get("targets", [])), "")
-pie, bars = expr("Share of Connections by Country"), expr("Connections by Country over Time")
+pie, bars = expr("Share of Connections by Country (top 10)"), expr("Connections by Country over Time")
 reached, rate = expr("Countries Reached"), expr("Connection Success Rate")
 print("FOUND=%s" % all((pie, bars, reached, rate)))
 # In-range means subtracting what was already counted when the window opened.

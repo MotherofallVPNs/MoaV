@@ -41,7 +41,7 @@
       "id": 1,
       "options": {
         "colorMode": "value",
-        "graphMode": "area",
+        "graphMode": "none",
         "justifyMode": "auto",
         "orientation": "auto",
         "reduceOptions": {
@@ -60,12 +60,14 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "xray_total_connections",
-          "refId": "A"
+          "expr": "round(increase(xray_total_connections[$__range]))",
+          "refId": "A",
+          "instant": true
         }
       ],
-      "title": "Total Connections",
-      "type": "stat"
+      "title": "Connections (range)",
+      "type": "stat",
+      "description": "Connections accepted by Xray in the selected time range, from its access log."
     },
     {
       "datasource": {
@@ -216,7 +218,7 @@
       "id": 8,
       "options": {
         "colorMode": "value",
-        "graphMode": "area",
+        "graphMode": "none",
         "justifyMode": "auto",
         "orientation": "auto",
         "reduceOptions": {
@@ -235,12 +237,14 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "increase(xray_upload_bytes_total[$__range])",
-          "refId": "A"
+          "expr": "sum(increase(xray_inbound_upload_bytes[$__range]))",
+          "refId": "A",
+          "instant": true
         }
       ],
-      "title": "Upload Total",
-      "type": "stat"
+      "title": "Uploaded (range)",
+      "type": "stat",
+      "description": "Bytes sent by clients through every Xray inbound in the selected time range. Summed per inbound: the old total was a sum of per-user counters that dips while users reconnect after an Xray restart, and increase() read every dip as a fresh start."
     },
     {
       "datasource": {
@@ -275,7 +279,7 @@
       "id": 9,
       "options": {
         "colorMode": "value",
-        "graphMode": "area",
+        "graphMode": "none",
         "justifyMode": "auto",
         "orientation": "auto",
         "reduceOptions": {
@@ -294,12 +298,14 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "increase(xray_download_bytes_total[$__range])",
-          "refId": "A"
+          "expr": "sum(increase(xray_inbound_download_bytes[$__range]))",
+          "refId": "A",
+          "instant": true
         }
       ],
-      "title": "Download Total",
-      "type": "stat"
+      "title": "Downloaded (range)",
+      "type": "stat",
+      "description": "Bytes sent to clients through every Xray inbound in the selected time range. Summed per inbound: the old total was a sum of per-user counters that dips while users reconnect after an Xray restart, and increase() read every dip as a fresh start."
     },
     {
       "datasource": {
@@ -334,7 +340,7 @@
       "id": 10,
       "options": {
         "colorMode": "value",
-        "graphMode": "area",
+        "graphMode": "none",
         "justifyMode": "auto",
         "orientation": "auto",
         "reduceOptions": {
@@ -353,12 +359,14 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "increase(xray_upload_bytes_total[$__range]) + increase(xray_download_bytes_total[$__range])",
-          "refId": "A"
+          "expr": "sum(increase(xray_inbound_upload_bytes[$__range])) + sum(increase(xray_inbound_download_bytes[$__range]))",
+          "refId": "A",
+          "instant": true
         }
       ],
-      "title": "Cumulative Traffic",
-      "type": "stat"
+      "title": "Total Traffic (range)",
+      "type": "stat",
+      "description": "Upload plus download through every Xray inbound in the selected time range. Summed per inbound: the old total was a sum of per-user counters that dips while users reconnect after an Xray restart, and increase() read every dip as a fresh start."
     },
     {
       "datasource": {
@@ -443,7 +451,7 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "rate(xray_upload_bytes_total[5m])",
+          "expr": "sum(rate(xray_inbound_upload_bytes[5m]))",
           "legendFormat": "Upload",
           "refId": "A"
         },
@@ -452,13 +460,14 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "rate(xray_download_bytes_total[5m])",
+          "expr": "sum(rate(xray_inbound_download_bytes[5m]))",
           "legendFormat": "Download",
           "refId": "B"
         }
       ],
       "title": "Traffic Rate",
-      "type": "timeseries"
+      "type": "timeseries",
+      "description": "Throughput across every Xray inbound, 5-minute rate."
     },
     {
       "datasource": {
@@ -511,7 +520,20 @@
             ]
           }
         },
-        "overrides": []
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "New connections (5 min)"
+            },
+            "properties": [
+              {
+                "id": "custom.axisPlacement",
+                "value": "right"
+              }
+            ]
+          }
+        ]
       },
       "gridPos": {
         "x": 0,
@@ -542,8 +564,8 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "xray_total_connections",
-          "legendFormat": "Connections",
+          "expr": "increase(xray_total_connections[5m])",
+          "legendFormat": "New connections (5 min)",
           "refId": "A"
         },
         {
@@ -557,7 +579,8 @@
         }
       ],
       "title": "Connections & Users Over Time",
-      "type": "timeseries"
+      "type": "timeseries",
+      "description": "Connections accepted in the preceding 5 minutes (right axis) and users seen in that window (left axis). The connection line used to be the running total, which only ever climbs."
     },
     {
       "datasource": {
@@ -656,7 +679,8 @@
         }
       ],
       "title": "Traffic by User",
-      "type": "timeseries"
+      "type": "timeseries",
+      "description": "Running byte count per user. Counted since Xray last restarted; not scoped to the time picker."
     },
     {
       "datasource": {
@@ -934,7 +958,8 @@
         }
       ],
       "title": "Connections by User",
-      "type": "timeseries"
+      "type": "timeseries",
+      "description": "Running connection count per user since the exporter last started."
     },
     {
       "datasource": {
@@ -1180,7 +1205,8 @@
           }
         }
       ],
-      "type": "table"
+      "type": "table",
+      "description": "Per-user connections and bytes. Counted since Xray last restarted; not scoped to the time picker."
     },
     {
       "collapsed": false,
@@ -1676,11 +1702,13 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "xray_connections_by_country",
+          "expr": "round(sum by (country) (increase(xray_connections_by_country[$__range]))) > 0",
           "legendFormat": "{{country}}",
-          "refId": "A"
+          "refId": "A",
+          "instant": true
         }
-      ]
+      ],
+      "description": "Connections opened in the selected time range, by the country of the client IP. Counts connections, not people: a chatty client outweighs a quiet one."
     },
     {
       "datasource": {
@@ -1766,7 +1794,7 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "last_over_time((xray_connections_by_country)[5m:])",
+          "expr": "max_over_time(xray_active_users_by_country[$__range])",
           "format": "table",
           "instant": true,
           "legendFormat": "",
@@ -1800,7 +1828,8 @@
             ]
           }
         }
-      ]
+      ],
+      "description": "Peak simultaneous users in the selected time range, by the country of the client IP. Counts people, not connections, so it will not track the pie beside it."
     },
     {
       "datasource": {
@@ -1885,7 +1914,7 @@
               }
             ]
           },
-          "unit": "bytes"
+          "unit": "decbytes"
         },
         "overrides": []
       },
@@ -1896,7 +1925,7 @@
         "y": 28
       },
       "id": 121,
-      "title": "Protocol Traffic Total",
+      "title": "Protocol Traffic (selected range)",
       "type": "table",
       "options": {
         "cellHeight": "sm",
@@ -1913,7 +1942,7 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "last_over_time((xray_inbound_upload_bytes)[5m:])",
+          "expr": "sum by (inbound) (increase(xray_inbound_upload_bytes[$__range]))",
           "format": "table",
           "instant": true,
           "legendFormat": "",
@@ -1924,7 +1953,7 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "last_over_time((xray_inbound_download_bytes)[5m:])",
+          "expr": "sum by (inbound) (increase(xray_inbound_download_bytes[$__range]))",
           "format": "table",
           "instant": true,
           "legendFormat": "",
@@ -1952,7 +1981,8 @@
             }
           }
         }
-      ]
+      ],
+      "description": "Bytes per Xray inbound in the selected time range. A restart inside the range is summed across, not dropped."
     }
   ],
   "refresh": "30s",

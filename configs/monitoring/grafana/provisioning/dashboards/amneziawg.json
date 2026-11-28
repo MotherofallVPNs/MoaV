@@ -145,7 +145,7 @@
               }
             ]
           },
-          "unit": "bytes"
+          "unit": "decbytes"
         },
         "overrides": []
       },
@@ -158,7 +158,7 @@
       "id": 3,
       "options": {
         "colorMode": "value",
-        "graphMode": "area",
+        "graphMode": "none",
         "justifyMode": "auto",
         "orientation": "auto",
         "reduceOptions": {
@@ -177,12 +177,14 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "sum(amneziawg_peer_transfer_rx_bytes)",
-          "refId": "A"
+          "expr": "sum(increase(amneziawg_peer_transfer_rx_bytes[$__range]))",
+          "refId": "A",
+          "instant": true
         }
       ],
-      "title": "Total Received",
-      "type": "stat"
+      "title": "Received (range)",
+      "type": "stat",
+      "description": "Bytes received from peers (their upload) over AmneziaWG in the selected time range. A restart inside the range is summed across, not dropped."
     },
     {
       "datasource": {
@@ -204,7 +206,7 @@
               }
             ]
           },
-          "unit": "bytes"
+          "unit": "decbytes"
         },
         "overrides": []
       },
@@ -217,7 +219,7 @@
       "id": 4,
       "options": {
         "colorMode": "value",
-        "graphMode": "area",
+        "graphMode": "none",
         "justifyMode": "auto",
         "orientation": "auto",
         "reduceOptions": {
@@ -236,12 +238,14 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "sum(amneziawg_peer_transfer_tx_bytes)",
-          "refId": "A"
+          "expr": "sum(increase(amneziawg_peer_transfer_tx_bytes[$__range]))",
+          "refId": "A",
+          "instant": true
         }
       ],
-      "title": "Total Sent",
-      "type": "stat"
+      "title": "Sent (range)",
+      "type": "stat",
+      "description": "Bytes sent to peers (their download) over AmneziaWG in the selected time range. A restart inside the range is summed across, not dropped."
     },
     {
       "datasource": {
@@ -293,7 +297,7 @@
               }
             ]
           },
-          "unit": "binBps"
+          "unit": "Bps"
         },
         "overrides": [
           {
@@ -424,7 +428,7 @@
               }
             ]
           },
-          "unit": "binBps"
+          "unit": "Bps"
         },
         "overrides": []
       },
@@ -502,7 +506,7 @@
             "properties": [
               {
                 "id": "unit",
-                "value": "bytes"
+                "value": "decbytes"
               }
             ]
           },
@@ -514,7 +518,7 @@
             "properties": [
               {
                 "id": "unit",
-                "value": "bytes"
+                "value": "decbytes"
               }
             ]
           },
@@ -668,7 +672,8 @@
           }
         }
       ],
-      "type": "table"
+      "type": "table",
+      "description": "Per-peer counters as `wg show` reports them: bytes since the interface last came up, not scoped to the time picker."
     },
     {
       "collapsed": false,

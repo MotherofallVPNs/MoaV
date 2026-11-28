@@ -203,7 +203,7 @@
               }
             ]
           },
-          "unit": "bytes"
+          "unit": "decbytes"
         },
         "overrides": []
       },
@@ -216,7 +216,7 @@
       "id": 2,
       "options": {
         "colorMode": "value",
-        "graphMode": "area",
+        "graphMode": "none",
         "justifyMode": "auto",
         "orientation": "auto",
         "reduceOptions": {
@@ -235,12 +235,14 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "sum(singbox_protocol_bytes_up)",
-          "refId": "A"
+          "expr": "sum(increase(singbox_protocol_bytes_up[$__range]))",
+          "refId": "A",
+          "instant": true
         }
       ],
-      "title": "Upload Total",
-      "type": "stat"
+      "title": "Uploaded (range)",
+      "type": "stat",
+      "description": "Bytes sent by clients through every sing-box inbound in the selected time range. Payload as sing-box counts it, without TLS or QUIC framing. A restart inside the range is summed across, not dropped."
     },
     {
       "datasource": {
@@ -262,7 +264,7 @@
               }
             ]
           },
-          "unit": "bytes"
+          "unit": "decbytes"
         },
         "overrides": []
       },
@@ -275,7 +277,7 @@
       "id": 3,
       "options": {
         "colorMode": "value",
-        "graphMode": "area",
+        "graphMode": "none",
         "justifyMode": "auto",
         "orientation": "auto",
         "reduceOptions": {
@@ -294,12 +296,14 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "sum(singbox_protocol_bytes_down)",
-          "refId": "A"
+          "expr": "sum(increase(singbox_protocol_bytes_down[$__range]))",
+          "refId": "A",
+          "instant": true
         }
       ],
-      "title": "Download Total",
-      "type": "stat"
+      "title": "Downloaded (range)",
+      "type": "stat",
+      "description": "Bytes sent to clients through every sing-box inbound in the selected time range. Payload as sing-box counts it, without TLS or QUIC framing. A restart inside the range is summed across, not dropped."
     },
     {
       "datasource": {
@@ -509,7 +513,7 @@
               }
             ]
           },
-          "unit": "binBps"
+          "unit": "Bps"
         },
         "overrides": [
           {
@@ -653,13 +657,15 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "singbox_protocol_connections",
+          "expr": "round(sum by (protocol) (increase(singbox_protocol_connections[$__range]))) > 0",
           "legendFormat": "{{protocol}}",
-          "refId": "A"
+          "refId": "A",
+          "instant": true
         }
       ],
       "title": "Connections by Protocol",
-      "type": "piechart"
+      "type": "piechart",
+      "description": "Connections opened in the selected time range, by inbound. A restart inside the range is summed across, not dropped."
     },
     {
       "datasource": {
@@ -841,7 +847,8 @@
           }
         }
       ],
-      "type": "table"
+      "type": "table",
+      "description": "Connections per user since the exporter last started. Not scoped to the time picker."
     },
     {
       "datasource": {
@@ -859,16 +866,16 @@
             "axisLabel": "",
             "axisPlacement": "auto",
             "barAlignment": 0,
-            "drawStyle": "line",
-            "fillOpacity": 20,
-            "gradientMode": "opacity",
+            "drawStyle": "bars",
+            "fillOpacity": 70,
+            "gradientMode": "none",
             "hideFrom": {
               "legend": false,
               "tooltip": false,
               "viz": false
             },
             "lineInterpolation": "smooth",
-            "lineWidth": 2,
+            "lineWidth": 0,
             "pointSize": 5,
             "scaleDistribution": {
               "type": "linear"
@@ -877,7 +884,7 @@
             "spanNulls": true,
             "stacking": {
               "group": "A",
-              "mode": "none"
+              "mode": "normal"
             },
             "thresholdsStyle": {
               "mode": "off"
@@ -893,7 +900,7 @@
               }
             ]
           },
-          "unit": "bytes"
+          "unit": "decbytes"
         },
         "overrides": []
       },
@@ -907,7 +914,7 @@
       "options": {
         "legend": {
           "calcs": [
-            "lastNotNull"
+            "sum"
           ],
           "displayMode": "table",
           "placement": "right",
@@ -925,8 +932,8 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "sum(singbox_protocol_bytes_up)",
-          "legendFormat": "Upload Total",
+          "expr": "sum(increase(singbox_protocol_bytes_up[$__interval]))",
+          "legendFormat": "Upload",
           "refId": "A"
         },
         {
@@ -934,13 +941,15 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "sum(singbox_protocol_bytes_down)",
-          "legendFormat": "Download Total",
+          "expr": "sum(increase(singbox_protocol_bytes_down[$__interval]))",
+          "legendFormat": "Download",
           "refId": "B"
         }
       ],
-      "title": "Cumulative Traffic",
-      "type": "timeseries"
+      "title": "Traffic Volume (per interval)",
+      "type": "timeseries",
+      "description": "Bytes moved in each interval, by direction. The legend totals the selected time range. This replaces a running total that counted from the exporter's last restart, ignored the time picker and fell to zero on restart.",
+      "interval": "2m"
     },
     {
       "datasource": {
@@ -1028,7 +1037,8 @@
         }
       ],
       "title": "Connections by User",
-      "type": "timeseries"
+      "type": "timeseries",
+      "description": "Running connection count per user since the exporter last started; it restarts from zero with the exporter."
     },
     {
       "datasource": {
@@ -2166,7 +2176,7 @@
           },
           "fieldConfig": {
             "defaults": {
-              "unit": "bytes",
+              "unit": "decbytes",
               "color": {
                 "mode": "palette-classic"
               }
@@ -2336,7 +2346,7 @@
                 "properties": [
                   {
                     "id": "unit",
-                    "value": "bytes"
+                    "value": "decbytes"
                   },
                   {
                     "id": "custom.cellOptions",
@@ -2355,7 +2365,7 @@
                 "properties": [
                   {
                     "id": "unit",
-                    "value": "bytes"
+                    "value": "decbytes"
                   },
                   {
                     "id": "custom.cellOptions",
@@ -2432,7 +2442,7 @@
           },
           "fieldConfig": {
             "defaults": {
-              "unit": "bytes",
+              "unit": "decbytes",
               "min": 0,
               "custom": {
                 "fillOpacity": 25,
@@ -2488,7 +2498,7 @@
           },
           "fieldConfig": {
             "defaults": {
-              "unit": "bytes",
+              "unit": "decbytes",
               "color": {
                 "mode": "palette-classic"
               }

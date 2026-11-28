@@ -205,7 +205,7 @@
               }
             ]
           },
-          "unit": "bytes"
+          "unit": "decbytes"
         },
         "overrides": []
       },
@@ -237,12 +237,13 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "sum(max by (name) (increase(container_network_receive_bytes_total{name=~\"moav-.+\", name!~\"moav-(prometheus|grafana|cadvisor|node-exporter|snowflake-exporter|wireguard-exporter|singbox-exporter)\"}[$__range])))",
+          "expr": "sum(sum by (name) (max by (name, id) (increase(container_network_receive_bytes_total{name=~\"moav-.+\", name!~\"moav-(prometheus|grafana|cadvisor|node-exporter|snowflake|snowflake-exporter|wireguard-exporter|singbox-exporter)\"}[$__range]))))",
           "refId": "A"
         }
       ],
       "title": "Total Download",
-      "type": "stat"
+      "type": "stat",
+      "description": "Bytes received by the protocol containers in the selected time range. Snowflake is left out: it uses the host's network, so cAdvisor reports the whole server's interfaces for it and every other container's traffic would be counted again. A container recreated inside the range is summed across its incarnations."
     },
     {
       "datasource": {
@@ -264,7 +265,7 @@
               }
             ]
           },
-          "unit": "bytes"
+          "unit": "decbytes"
         },
         "overrides": []
       },
@@ -296,12 +297,13 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "sum(max by (name) (increase(container_network_transmit_bytes_total{name=~\"moav-.+\", name!~\"moav-(prometheus|grafana|cadvisor|node-exporter|snowflake-exporter|wireguard-exporter|singbox-exporter)\"}[$__range])))",
+          "expr": "sum(sum by (name) (max by (name, id) (increase(container_network_transmit_bytes_total{name=~\"moav-.+\", name!~\"moav-(prometheus|grafana|cadvisor|node-exporter|snowflake|snowflake-exporter|wireguard-exporter|singbox-exporter)\"}[$__range]))))",
           "refId": "A"
         }
       ],
       "title": "Total Upload",
-      "type": "stat"
+      "type": "stat",
+      "description": "Bytes sent by the protocol containers in the selected time range. Snowflake is left out: it uses the host's network, so cAdvisor reports the whole server's interfaces for it and every other container's traffic would be counted again. A container recreated inside the range is summed across its incarnations."
     },
     {
       "datasource": {
@@ -323,7 +325,7 @@
               }
             ]
           },
-          "unit": "binBps"
+          "unit": "Bps"
         },
         "overrides": []
       },
@@ -355,12 +357,13 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "sum(max by (name) (rate(container_network_receive_bytes_total{name=~\"moav-.+\", name!~\"moav-(prometheus|grafana|cadvisor|node-exporter|snowflake-exporter|wireguard-exporter|singbox-exporter)\"}[5m]))) + sum(max by (name) (rate(container_network_transmit_bytes_total{name=~\"moav-.+\", name!~\"moav-(prometheus|grafana|cadvisor|node-exporter|snowflake-exporter|wireguard-exporter|singbox-exporter)\"}[5m])))",
+          "expr": "sum(max by (name) (rate(container_network_receive_bytes_total{name=~\"moav-.+\", name!~\"moav-(prometheus|grafana|cadvisor|node-exporter|snowflake|snowflake-exporter|wireguard-exporter|singbox-exporter)\"}[5m]))) + sum(max by (name) (rate(container_network_transmit_bytes_total{name=~\"moav-.+\", name!~\"moav-(prometheus|grafana|cadvisor|node-exporter|snowflake|snowflake-exporter|wireguard-exporter|singbox-exporter)\"}[5m])))",
           "refId": "A"
         }
       ],
       "title": "Current I/O Rate",
-      "type": "stat"
+      "type": "stat",
+      "description": "Receive plus transmit rate across the protocol containers. Snowflake is left out: it uses the host's network, so cAdvisor reports the whole server's interfaces for it and every other container's traffic would be counted again."
     },
     {
       "datasource": {
@@ -594,7 +597,7 @@
               }
             ]
           },
-          "unit": "binBps"
+          "unit": "Bps"
         },
         "overrides": []
       },
@@ -628,13 +631,14 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "max by (name) (rate(container_network_receive_bytes_total{name=~\"moav-.+\", name!~\"moav-(prometheus|grafana|cadvisor|node-exporter|snowflake-exporter|wireguard-exporter|singbox-exporter)\"}[5m]))",
+          "expr": "max by (name) (rate(container_network_receive_bytes_total{name=~\"moav-.+\", name!~\"moav-(prometheus|grafana|cadvisor|node-exporter|snowflake|snowflake-exporter|wireguard-exporter|singbox-exporter)\"}[5m]))",
           "legendFormat": "{{name}}",
           "refId": "A"
         }
       ],
       "title": "Download Rate by Container",
-      "type": "timeseries"
+      "type": "timeseries",
+      "description": "Receive rate per container. Snowflake is left out: it uses the host's network, so cAdvisor reports the whole server's interfaces for it and every other container's traffic would be counted again."
     },
     {
       "datasource": {
@@ -686,7 +690,7 @@
               }
             ]
           },
-          "unit": "binBps"
+          "unit": "Bps"
         },
         "overrides": []
       },
@@ -720,13 +724,14 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "max by (name) (rate(container_network_transmit_bytes_total{name=~\"moav-.+\", name!~\"moav-(prometheus|grafana|cadvisor|node-exporter|snowflake-exporter|wireguard-exporter|singbox-exporter)\"}[5m]))",
+          "expr": "max by (name) (rate(container_network_transmit_bytes_total{name=~\"moav-.+\", name!~\"moav-(prometheus|grafana|cadvisor|node-exporter|snowflake|snowflake-exporter|wireguard-exporter|singbox-exporter)\"}[5m]))",
           "legendFormat": "{{name}}",
           "refId": "A"
         }
       ],
       "title": "Upload Rate by Container",
-      "type": "timeseries"
+      "type": "timeseries",
+      "description": "Transmit rate per container. Snowflake is left out: it uses the host's network, so cAdvisor reports the whole server's interfaces for it and every other container's traffic would be counted again."
     },
     {
       "datasource": {
@@ -817,7 +822,7 @@
             }
           },
           "mappings": [],
-          "unit": "bytes"
+          "unit": "decbytes"
         },
         "overrides": []
       },
@@ -862,13 +867,14 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "max by (name) (increase(container_network_receive_bytes_total{name=~\"moav-.+\", name!~\"moav-(prometheus|grafana|cadvisor|node-exporter|snowflake-exporter|wireguard-exporter|singbox-exporter)\"}[$__range]))",
+          "expr": "sum by (name) (max by (name, id) (increase(container_network_receive_bytes_total{name=~\"moav-.+\", name!~\"moav-(prometheus|grafana|cadvisor|node-exporter|snowflake|snowflake-exporter|wireguard-exporter|singbox-exporter)\"}[$__range])))",
           "legendFormat": "{{name}}",
           "refId": "A"
         }
       ],
       "title": "Download Distribution",
-      "type": "piechart"
+      "type": "piechart",
+      "description": "Share of bytes received in the selected time range. Snowflake is left out: it uses the host's network, so cAdvisor reports the whole server's interfaces for it and every other container's traffic would be counted again. A container recreated inside the range is summed across its incarnations."
     },
     {
       "datasource": {
@@ -888,7 +894,7 @@
             }
           },
           "mappings": [],
-          "unit": "bytes"
+          "unit": "decbytes"
         },
         "overrides": []
       },
@@ -933,13 +939,14 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "max by (name) (increase(container_network_transmit_bytes_total{name=~\"moav-.+\", name!~\"moav-(prometheus|grafana|cadvisor|node-exporter|snowflake-exporter|wireguard-exporter|singbox-exporter)\"}[$__range]))",
+          "expr": "sum by (name) (max by (name, id) (increase(container_network_transmit_bytes_total{name=~\"moav-.+\", name!~\"moav-(prometheus|grafana|cadvisor|node-exporter|snowflake|snowflake-exporter|wireguard-exporter|singbox-exporter)\"}[$__range])))",
           "legendFormat": "{{name}}",
           "refId": "A"
         }
       ],
       "title": "Upload Distribution",
-      "type": "piechart"
+      "type": "piechart",
+      "description": "Share of bytes sent in the selected time range. Snowflake is left out: it uses the host's network, so cAdvisor reports the whole server's interfaces for it and every other container's traffic would be counted again. A container recreated inside the range is summed across its incarnations."
     },
     {
       "datasource": {
@@ -1010,7 +1017,7 @@
             "properties": [
               {
                 "id": "unit",
-                "value": "bytes"
+                "value": "decbytes"
               },
               {
                 "id": "custom.width",
@@ -1026,7 +1033,7 @@
             "properties": [
               {
                 "id": "unit",
-                "value": "bytes"
+                "value": "decbytes"
               },
               {
                 "id": "custom.width",
@@ -1042,7 +1049,7 @@
             "properties": [
               {
                 "id": "unit",
-                "value": "binBps"
+                "value": "Bps"
               },
               {
                 "id": "custom.width",
@@ -1058,7 +1065,7 @@
             "properties": [
               {
                 "id": "unit",
-                "value": "binBps"
+                "value": "Bps"
               },
               {
                 "id": "custom.width",
@@ -1132,7 +1139,7 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "max by (name) (increase(container_network_receive_bytes_total{name=~\"moav-.+\", name!~\"moav-(prometheus|grafana|cadvisor|node-exporter|snowflake-exporter|wireguard-exporter|singbox-exporter)\"}[$__range]))",
+          "expr": "sum by (name) (max by (name, id) (increase(container_network_receive_bytes_total{name=~\"moav-.+\", name!~\"moav-(prometheus|grafana|cadvisor|node-exporter|snowflake|snowflake-exporter|wireguard-exporter|singbox-exporter)\"}[$__range])))",
           "format": "table",
           "instant": true,
           "refId": "Download"
@@ -1142,7 +1149,7 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "max by (name) (increase(container_network_transmit_bytes_total{name=~\"moav-.+\", name!~\"moav-(prometheus|grafana|cadvisor|node-exporter|snowflake-exporter|wireguard-exporter|singbox-exporter)\"}[$__range]))",
+          "expr": "sum by (name) (max by (name, id) (increase(container_network_transmit_bytes_total{name=~\"moav-.+\", name!~\"moav-(prometheus|grafana|cadvisor|node-exporter|snowflake|snowflake-exporter|wireguard-exporter|singbox-exporter)\"}[$__range])))",
           "format": "table",
           "instant": true,
           "refId": "Upload"
@@ -1152,7 +1159,7 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "max by (name) (rate(container_network_receive_bytes_total{name=~\"moav-.+\", name!~\"moav-(prometheus|grafana|cadvisor|node-exporter|snowflake-exporter|wireguard-exporter|singbox-exporter)\"}[5m]))",
+          "expr": "max by (name) (rate(container_network_receive_bytes_total{name=~\"moav-.+\", name!~\"moav-(prometheus|grafana|cadvisor|node-exporter|snowflake|snowflake-exporter|wireguard-exporter|singbox-exporter)\"}[5m]))",
           "format": "table",
           "instant": true,
           "refId": "DLRate"
@@ -1162,7 +1169,7 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "max by (name) (rate(container_network_transmit_bytes_total{name=~\"moav-.+\", name!~\"moav-(prometheus|grafana|cadvisor|node-exporter|snowflake-exporter|wireguard-exporter|singbox-exporter)\"}[5m]))",
+          "expr": "max by (name) (rate(container_network_transmit_bytes_total{name=~\"moav-.+\", name!~\"moav-(prometheus|grafana|cadvisor|node-exporter|snowflake|snowflake-exporter|wireguard-exporter|singbox-exporter)\"}[5m]))",
           "format": "table",
           "instant": true,
           "refId": "ULRate"
@@ -1201,7 +1208,8 @@
           }
         }
       ],
-      "type": "table"
+      "type": "table",
+      "description": "Per-container memory, CPU and network. Download and Upload cover the selected time range. Snowflake is left out: it uses the host's network, so cAdvisor reports the whole server's interfaces for it and every other container's traffic would be counted again. A container recreated inside the range is summed across its incarnations."
     }
   ],
   "refresh": "30s",

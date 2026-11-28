@@ -313,7 +313,7 @@
               }
             ]
           },
-          "unit": "bytes",
+          "unit": "decbytes",
           "noValue": "0"
         },
         "overrides": []
@@ -352,21 +352,21 @@
         }
       ],
       "title": "Downloaded (14 days)",
-      "description": "Relayed to clients over the last 14 days. Fixed window: it ignores the time picker. Summed by the exporter from the proxy log's own timestamps, so it is accurate immediately and after any restart (a backfilled counter's increase() would read zero).",
+      "description": "Relayed to clients over the last 14 days. Fixed window: it ignores the time picker. Summed by the exporter from the proxy log's own timestamps, so it is accurate immediately and after any restart (a backfilled counter's increase() would read zero). Decimal units (1 GB = 1000 MB), as the proxy's log reports them.",
       "type": "stat"
     },
     {
       "id": 12,
       "type": "stat",
       "title": "Downloaded (all time)",
-      "description": "Relayed to clients since this proxy was first installed. Read from the proxy's persistent log by snowflake-exporter, so it survives restarts and ignores the time picker.",
+      "description": "Relayed to clients since this proxy was first installed. Read from the proxy's persistent log by snowflake-exporter, so it survives restarts and ignores the time picker. Decimal units (1 GB = 1000 MB), as the proxy's log reports them.",
       "datasource": {
         "type": "prometheus",
         "uid": "prometheus"
       },
       "fieldConfig": {
         "defaults": {
-          "unit": "bytes",
+          "unit": "decbytes",
           "color": {
             "mode": "fixed",
             "fixedColor": "super-light-blue"
@@ -425,7 +425,7 @@
               }
             ]
           },
-          "unit": "bytes",
+          "unit": "decbytes",
           "noValue": "0"
         },
         "overrides": []
@@ -464,21 +464,21 @@
         }
       ],
       "title": "Uploaded (14 days)",
-      "description": "Relayed from clients over the last 14 days. Fixed window: it ignores the time picker. Summed by the exporter from the proxy log's own timestamps, so it is accurate immediately and after any restart (a backfilled counter's increase() would read zero).",
+      "description": "Relayed from clients over the last 14 days. Fixed window: it ignores the time picker. Summed by the exporter from the proxy log's own timestamps, so it is accurate immediately and after any restart (a backfilled counter's increase() would read zero). Decimal units (1 GB = 1000 MB), as the proxy's log reports them.",
       "type": "stat"
     },
     {
       "id": 13,
       "type": "stat",
       "title": "Uploaded (all time)",
-      "description": "Relayed from clients since this proxy was first installed. Read from the proxy's persistent log by snowflake-exporter, so it survives restarts and ignores the time picker.",
+      "description": "Relayed from clients since this proxy was first installed. Read from the proxy's persistent log by snowflake-exporter, so it survives restarts and ignores the time picker. Decimal units (1 GB = 1000 MB), as the proxy's log reports them.",
       "datasource": {
         "type": "prometheus",
         "uid": "prometheus"
       },
       "fieldConfig": {
         "defaults": {
-          "unit": "bytes",
+          "unit": "decbytes",
           "color": {
             "mode": "fixed",
             "fixedColor": "super-light-green"
@@ -633,7 +633,7 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "rate(tor_snowflake_proxy_traffic_inbound_bytes_total[$__rate_interval]) * 1024",
+          "expr": "rate(tor_snowflake_proxy_traffic_inbound_bytes_total[$__rate_interval]) * 1000",
           "legendFormat": "Download",
           "refId": "A"
         },
@@ -642,14 +642,14 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "rate(tor_snowflake_proxy_traffic_outbound_bytes_total[$__rate_interval]) * 1024",
+          "expr": "rate(tor_snowflake_proxy_traffic_outbound_bytes_total[$__rate_interval]) * 1000",
           "legendFormat": "Upload",
           "refId": "B"
         }
       ],
       "title": "Relay Throughput",
       "type": "timeseries",
-      "description": "Live relay rate in bytes per second (multiply by 8 for bits). Download is traffic sent to clients, Upload is traffic received from them."
+      "description": "Live relay rate in bytes per second (multiply by 8 for bits). Download is traffic sent to clients, Upload is traffic received from them. The proxy counts in units of 1000 bytes, so the figures match its own log."
     },
     {
       "datasource": {
@@ -789,8 +789,8 @@
     {
       "id": 10,
       "type": "piechart",
-      "title": "Share of Connections by Country",
-      "description": "Connections completed in the selected time range, by the country of the client's address. Unknown is a client the geoip database could not place; it stays in the chart so the other shares are not inflated. A connection is counted when it ends, so a client relaying right now is not in the number yet. These are connections, not people: one person reconnecting counts each time. A proxy restart inside the range is summed across rather than dropped; a country with only a connection or two on each side of the restart can come out one or two short.",
+      "title": "Share of Connections by Country (top 10)",
+      "description": "Connections completed in the selected time range, by the country of the client's address. The ten countries with the most connections each get a slice; Other is every remaining country added together, so nothing is dropped and the slices still sum to the Connections tile. The chart beside it lists every country. Unknown is a client the geoip database could not place; it stays in the chart so the other shares are not inflated. A connection is counted when it ends, so a client relaying right now is not in the number yet. These are connections, not people: one person reconnecting counts each time. A proxy restart inside the range is summed across rather than dropped; a country with only a connection or two on each side of the restart can come out one or two short.",
       "datasource": {
         "type": "prometheus",
         "uid": "prometheus"
@@ -1250,6 +1250,21 @@
                 }
               }
             ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Other"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#9aa0a6"
+                }
+              }
+            ]
           }
         ]
       },
@@ -1277,11 +1292,12 @@
         "tooltip": {
           "mode": "single",
           "sort": "desc"
-        }
+        },
+        "sort": "none"
       },
       "targets": [
         {
-          "expr": "sort_desc(label_replace(sum by (country) ((floor(increase(tor_snowflake_proxy_connections_total[$__range])) + (min_over_time(tor_snowflake_proxy_connections_total[$__range]) unless last_over_time(tor_snowflake_proxy_connections_total[5m] offset $__range))) or floor(increase(tor_snowflake_proxy_connections_total[$__range])) or (max_over_time(tor_snowflake_proxy_connections_total[$__range]) unless last_over_time(tor_snowflake_proxy_connections_total[5m] offset $__range))) > 0, \"country\", \"Unknown\", \"country\", \"[?]{2}\"))",
+          "expr": "sort_desc(topk(10, sum by (country) ((floor(increase(tor_snowflake_proxy_connections_total{country!=\"??\"}[$__range])) + (min_over_time(tor_snowflake_proxy_connections_total{country!=\"??\"}[$__range]) unless last_over_time(tor_snowflake_proxy_connections_total{country!=\"??\"}[5m] offset $__range))) or floor(increase(tor_snowflake_proxy_connections_total{country!=\"??\"}[$__range])) or (max_over_time(tor_snowflake_proxy_connections_total{country!=\"??\"}[$__range]) unless last_over_time(tor_snowflake_proxy_connections_total{country!=\"??\"}[5m] offset $__range))) > 0)) or label_replace(sum((sum by (country) ((floor(increase(tor_snowflake_proxy_connections_total{country!=\"??\"}[$__range])) + (min_over_time(tor_snowflake_proxy_connections_total{country!=\"??\"}[$__range]) unless last_over_time(tor_snowflake_proxy_connections_total{country!=\"??\"}[5m] offset $__range))) or floor(increase(tor_snowflake_proxy_connections_total{country!=\"??\"}[$__range])) or (max_over_time(tor_snowflake_proxy_connections_total{country!=\"??\"}[$__range]) unless last_over_time(tor_snowflake_proxy_connections_total{country!=\"??\"}[5m] offset $__range))) > 0) unless on (country) topk(10, sum by (country) ((floor(increase(tor_snowflake_proxy_connections_total{country!=\"??\"}[$__range])) + (min_over_time(tor_snowflake_proxy_connections_total{country!=\"??\"}[$__range]) unless last_over_time(tor_snowflake_proxy_connections_total{country!=\"??\"}[5m] offset $__range))) or floor(increase(tor_snowflake_proxy_connections_total{country!=\"??\"}[$__range])) or (max_over_time(tor_snowflake_proxy_connections_total{country!=\"??\"}[$__range]) unless last_over_time(tor_snowflake_proxy_connections_total{country!=\"??\"}[5m] offset $__range))) > 0)), \"country\", \"Other\", \"\", \"\") or label_replace(sum by (country) ((floor(increase(tor_snowflake_proxy_connections_total{country=\"??\"}[$__range])) + (min_over_time(tor_snowflake_proxy_connections_total{country=\"??\"}[$__range]) unless last_over_time(tor_snowflake_proxy_connections_total{country=\"??\"}[5m] offset $__range))) or floor(increase(tor_snowflake_proxy_connections_total{country=\"??\"}[$__range])) or (max_over_time(tor_snowflake_proxy_connections_total{country=\"??\"}[$__range]) unless last_over_time(tor_snowflake_proxy_connections_total{country=\"??\"}[5m] offset $__range))) > 0, \"country\", \"Unknown\", \"country\", \".*\")",
           "legendFormat": "{{country}}",
           "refId": "A",
           "instant": true,
@@ -1866,7 +1882,7 @@
               }
             ]
           },
-          "unit": "bytes",
+          "unit": "decbytes",
           "min": 0,
           "noValue": "0"
         },
@@ -1933,7 +1949,7 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "sum(increase(tor_snowflake_proxy_traffic_inbound_bytes_total[1h])) * 1024",
+          "expr": "sum(increase(tor_snowflake_proxy_traffic_inbound_bytes_total[1h])) * 1000",
           "legendFormat": "Download",
           "refId": "A"
         },
@@ -1942,14 +1958,14 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "sum(increase(tor_snowflake_proxy_traffic_outbound_bytes_total[1h])) * 1024",
+          "expr": "sum(increase(tor_snowflake_proxy_traffic_outbound_bytes_total[1h])) * 1000",
           "legendFormat": "Upload",
           "refId": "B"
         }
       ],
       "title": "Bandwidth Donated (per hour)",
       "type": "timeseries",
-      "description": "Bytes relayed over the preceding 60 minutes, by direction. Rolling, so neighbouring points overlap. From the proxy's live counters; a restart is absorbed and does not zero or spike the line. The all-time and 14-day tiles carry the totals."
+      "description": "Bytes relayed over the preceding 60 minutes, by direction. Rolling, so neighbouring points overlap. From the proxy's live counters; a restart is absorbed and does not zero or spike the line. The all-time and 14-day tiles carry the totals. The proxy counts in units of 1000 bytes, so the figures match its own log."
     }
   ],
   "refresh": "30s",
