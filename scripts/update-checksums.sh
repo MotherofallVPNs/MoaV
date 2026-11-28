@@ -12,6 +12,8 @@ DIR="$ROOT/dockerfiles/checksums"
 ENV_EXAMPLE="$ROOT/.env.example"
 MODE="${1:-add}"
 case "$MODE" in add|--check|--verify) ;; *) echo "usage: $0 [--check | --verify]" >&2; exit 2 ;; esac
+# shellcheck source=scripts/lib/common.sh
+source "$ROOT/scripts/lib/common.sh"   # get_env_val
 
 GH="https://github.com"
 # kind component VERSION_VAR url [tag]. {v} is the version without a leading "v".
@@ -70,7 +72,7 @@ mkdir -p "$DIR"
 missing=0; mismatched=0; added=0
 
 while read -r kind comp var url tag; do
-    ver="$(grep -E "^${var}=" "$ENV_EXAMPLE" | head -n1 | cut -d= -f2 | tr -d ' ')"
+    ver="$(get_env_val "$var" "$ENV_EXAMPLE")"
     [ -n "$ver" ] || { echo "update-checksums: $var is not set in .env.example" >&2; exit 1; }
     v="${ver#v}"
     url="${url//\{v\}/$v}"
