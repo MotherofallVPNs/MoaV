@@ -254,7 +254,7 @@
       "id": 3,
       "options": {
         "colorMode": "none",
-        "graphMode": "area",
+        "graphMode": "none",
         "justifyMode": "auto",
         "orientation": "auto",
         "percentChangeColorMode": "standard",
@@ -276,12 +276,14 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "sum(conduit_bytes_downloaded)",
-          "refId": "A"
+          "expr": "sum(increase(conduit_bytes_downloaded[$__range]))",
+          "refId": "A",
+          "instant": true
         }
       ],
-      "title": "D/L",
-      "type": "stat"
+      "title": "D/L (range)",
+      "type": "stat",
+      "description": "Bytes relayed in the selected time range. This tile read Conduit's session counter raw before: a figure that counts from the last Conduit restart, ignores the time picker and falls to zero on the next restart. The Lifetime tile beside it carries the all-time total."
     },
     {
       "datasource": {
@@ -772,7 +774,7 @@
       "id": 4,
       "options": {
         "colorMode": "none",
-        "graphMode": "area",
+        "graphMode": "none",
         "justifyMode": "auto",
         "orientation": "auto",
         "percentChangeColorMode": "standard",
@@ -794,12 +796,14 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "sum(conduit_bytes_uploaded)",
-          "refId": "A"
+          "expr": "sum(increase(conduit_bytes_uploaded[$__range]))",
+          "refId": "A",
+          "instant": true
         }
       ],
-      "title": "U/L",
-      "type": "stat"
+      "title": "U/L (range)",
+      "type": "stat",
+      "description": "Bytes relayed in the selected time range. This tile read Conduit's session counter raw before: a figure that counts from the last Conduit restart, ignores the time picker and falls to zero on the next restart. The Lifetime tile beside it carries the all-time total."
     },
     {
       "datasource": {
@@ -965,7 +969,7 @@
             "properties": [
               {
                 "id": "displayName",
-                "value": "Session High ${client_state_total:text}"
+                "value": "24h High ${client_state_total:text}"
               }
             ]
           }
@@ -1010,7 +1014,7 @@
           "refId": "A"
         }
       ],
-      "title": "Session High - ${client_state_total:text}",
+      "title": "24h High - ${client_state_total:text}",
       "type": "stat",
       "description": "Peak of the selected client-state gauge over the last 24h, computed with max_over_time (no external exporter)."
     },
@@ -1435,9 +1439,9 @@
             "axisPlacement": "auto",
             "barAlignment": 0,
             "barWidthFactor": 0.6,
-            "drawStyle": "line",
-            "fillOpacity": 30,
-            "gradientMode": "opacity",
+            "drawStyle": "bars",
+            "fillOpacity": 70,
+            "gradientMode": "none",
             "hideFrom": {
               "legend": false,
               "tooltip": false,
@@ -1445,7 +1449,7 @@
             },
             "insertNulls": false,
             "lineInterpolation": "smooth",
-            "lineWidth": 2,
+            "lineWidth": 0,
             "pointSize": 5,
             "scaleDistribution": {
               "type": "linear"
@@ -1516,7 +1520,7 @@
       "options": {
         "legend": {
           "calcs": [
-            "lastNotNull"
+            "sum"
           ],
           "displayMode": "table",
           "placement": "bottom",
@@ -1535,7 +1539,7 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "sum(conduit_bytes_downloaded)",
+          "expr": "sum(increase(conduit_bytes_downloaded[$__interval]))",
           "legendFormat": "Download",
           "refId": "A"
         },
@@ -1544,13 +1548,15 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "sum(conduit_bytes_uploaded)",
+          "expr": "sum(increase(conduit_bytes_uploaded[$__interval]))",
           "legendFormat": "Upload",
           "refId": "B"
         }
       ],
-      "title": "Total Bandwidth Over Time",
-      "type": "timeseries"
+      "title": "Bandwidth Volume (per interval)",
+      "type": "timeseries",
+      "description": "Bytes relayed in each interval, by direction; the legend totals the selected time range. This replaces the session counter drawn as a line, which counted from the last Conduit restart and dropped to zero on the next one.",
+      "interval": "2m"
     },
     {
       "datasource": {
@@ -1694,7 +1700,7 @@
         "type": "prometheus",
         "uid": "prometheus"
       },
-      "description": "Current connected clients and cumulative traffic per region",
+      "description": "Clients connected right now, and bytes relayed in the selected time range, per region. The traffic columns used a fixed one-hour window before.",
       "fieldConfig": {
         "defaults": {
           "color": {
@@ -2829,7 +2835,7 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "sum by (region) (increase(conduit_region_bytes_downloaded[1h]))",
+          "expr": "sum by (region) (increase(conduit_region_bytes_downloaded[$__range]))",
           "format": "table",
           "instant": true,
           "refId": "Download"
@@ -2839,13 +2845,13 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "sum by (region) (increase(conduit_region_bytes_uploaded[1h]))",
+          "expr": "sum by (region) (increase(conduit_region_bytes_uploaded[$__range]))",
           "format": "table",
           "instant": true,
           "refId": "Upload"
         }
       ],
-      "title": "Traffic by Region",
+      "title": "Traffic by Region (selected range)",
       "transformations": [
         {
           "id": "seriesToColumns",

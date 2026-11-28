@@ -11,6 +11,8 @@
 #  - A host-network container reports the whole server's interfaces as its own.
 #  - Totals read a counter raw, so they counted from the last restart, not the
 #    selected range.
+#  - WireGuard's country pie counted every provisioned peer; one that never
+#    connected has no endpoint, so the pie was 97% XX.
 # Static checks only; tests/dashboard-promql-test.sh evaluates the queries.
 set -uo pipefail
 
@@ -150,9 +152,10 @@ show("NODENET", ["%s/%s" % (fn, p.get("title")) for fn, d in dash.items() for p 
 
 # --- protocol byte counters restart with their engine: never read raw in a tile -
 COUNTERS = re.compile(r"\b(singbox_protocol_bytes_(?:up|down)|xray_inbound_(?:upload|download)_bytes|"
-                      r"(?:wireguard|amneziawg)_peer_transfer_[rt]x_bytes)\b(?!\[)")
-# Per-peer tables mirror `wg show` and say so; conduit.json is a contributed
-# dashboard that shows session totals next to lifetime ones on purpose.
+                      r"(?:wireguard|amneziawg)_peer_transfer_[rt]x_bytes|conduit_(?:region_)?bytes_(?:up|down)loaded|"
+                      r"trusttunnel_(?:in|out)bound_traffic_bytes|telemt_api_octets_total)\b(?!\[)")
+# Per-peer tables mirror `wg show` and say so. Conduit's lifetime tiles read a
+# recording rule (conduit_bytes_*_lifetime), which is a different series.
 raw = []
 for fn, d in dash.items():
     for p in panels(d):
@@ -162,6 +165,15 @@ for fn, d in dash.items():
             if COUNTERS.search(e):
                 raw.append("%s/%s" % (fn, p.get("title")))
 show("RAWBYTES", raw)
+
+# A fixed window in a range panel: Conduit's region table said "cumulative" and read 1h.
+show("FIXEDWIN", ["%s/%s" % (fn, p.get("title")) for fn, d in dash.items() for p in panels(d)
+                  if p.get("type") in ("table", "stat")
+                  for e in exprs(p) if re.search(r"increase\(conduit_\w+\[\d+[smhdw]\]", e)])
+
+# --- a peer that never connected has no endpoint, hence no country -------------
+show("PEERXX", ["%s/%s" % (fn, p.get("title")) for fn, d in dash.items() for p in panels(d)
+                for e in exprs(p) if re.search(r"by \(country\) \((?:wireguard|amneziawg)_peer_active\)", e)])
 
 # --- site counters advance once per bucket: a short-window rate reads 0 or spikes
 show("SITERATE", ["%s/%s" % (fn, p.get("title")) for fn, d in dash.items() for p in panels(d)
@@ -176,6 +188,8 @@ ENGINES = {
 }
 BRIDGES = ("conduit_bytes_downloaded", "conduit_bytes_uploaded",
            "tor_snowflake_proxy_traffic_inbound_bytes_total", "tor_snowflake_proxy_traffic_outbound_bytes_total")
+# Transports with a byte counter but no dashboard of their own.
+NODASH = ("trusttunnel_inbound_traffic_bytes", "trusttunnel_outbound_traffic_bytes", "telemt_api_octets_total")
 def find(d, title):
     return next((p for p in panels(d) if p.get("title") == title), None)
 r = dash.get("research.json", {})
@@ -185,7 +199,7 @@ gap = []
 if not (total and pie and table):
     gap.append("research.json: a total/pie/table panel is missing")
 else:
-    for fn, ms in list(ENGINES.items()) + [("research.json", BRIDGES)]:
+    for fn, ms in list(ENGINES.items()) + [("research.json", BRIDGES + NODASH)]:
         for m in ms:
             want = "increase(%s[$__range])" % m
             for name, p in (("total", total), ("pie", pie), ("table", table)):
@@ -194,7 +208,18 @@ else:
             if fn != "research.json" and not any(want in e for p in panels(dash[fn])
                                                  if p.get("type") == "stat" for e in exprs(p)):
                 gap.append("%s has no range tile on %s" % (fn, m))
+# Conduit's own tiles read the same counters over the same range as Research.
+c = dash.get("conduit.json", {})
+for m in BRIDGES[:2]:
+    if not any("increase(%s[$__range])" % m in e for p in panels(c) if p.get("type") == "stat" for e in exprs(p)):
+        gap.append("conduit.json has no range tile on %s" % m)
 show("RECONCILE", gap)
+
+# --- the port panels must say how much of the traffic they describe ------------
+cov = find(r, "Port coverage")
+show("PORTCOV", [] if cov and all(m in " ".join(exprs(cov)) for m in
+                                  ("moav_site_port_bytes_total", "moav_site_traffic_bytes_total"))
+     else ["research.json: no Port coverage tile (port bytes over site bytes)"])
 PY
 )
 
@@ -218,6 +243,12 @@ check NODENET   "no panel reads node-exporter's interface counters (its own name
                 "reads node_network_*, which is the node-exporter container's own traffic"
 check RAWBYTES  "no tile or chart reads a protocol byte counter raw" \
                 "reads a counter that restarts with its engine, so it ignores the time picker"
+check FIXEDWIN  "no Conduit tile or table uses a hard-coded window in place of the time picker" \
+                "reads a fixed window, so it does not follow the selected range"
+check PEERXX    "peers-by-country panels count connected peers, not every provisioned peer" \
+                "counts every provisioned peer by country; never-connected peers have no endpoint and read XX"
+check PORTCOV   "Research shows how much of sing-box's traffic the port panels cover" \
+                "the port panels do not say what share of the traffic they describe"
 check SITERATE  "no panel takes a short-window rate of the bucketed site counters" \
                 "a short-window rate on a bucketed counter reads 0 or spikes"
 check RECONCILE "Research's total, pie and table read the counters the engine dashboards show" \
@@ -244,6 +275,54 @@ PY
 [ $? -eq 0 ] \
     && ok "xray exporter's total keeps climbing across an Xray restart" \
     || bad "xray_upload_bytes_total dips when users reconnect after a restart"
+
+# --- every counter Research reads must be produced by something -----------------
+if grep -q '"telemt_api_octets_total"' "$ROOT/exporters/telemt/main.py"; then
+    ok "telemt_api_octets_total is emitted by the telemt exporter"
+else
+    bad "Research reads telemt_api_octets_total, which the telemt exporter does not emit"
+fi
+# shellcheck disable=SC2016  # literal relabel text
+if grep -q "replacement: 'trusttunnel_\${1}'" "$ROOT/configs/monitoring/prometheus.yml" \
+   && grep -q 'inbound_traffic_bytes|outbound_traffic_bytes' "$ROOT/configs/monitoring/prometheus.yml"; then
+    ok "trusttunnel_*_traffic_bytes come from the trusttunnel scrape job's relabel"
+else
+    bad "Research reads trusttunnel_*_traffic_bytes, but prometheus.yml does not produce those names"
+fi
+
+# --- the telemt exporter's byte total must not dip either -----------------------
+python3 - "$ROOT/exporters" >/dev/null <<'PY'
+import sys, importlib.util
+spec = importlib.util.spec_from_file_location("tgexp", sys.argv[1] + "/telemt/main.py")
+m = importlib.util.module_from_spec(spec); spec.loader.exec_module(m)
+users = lambda **kw: [{"username": u, "total_octets": v} for u, v in kw.items()]
+seen = [m.add_user_octets(users(a=1000, b=5000)), m.add_user_octets(users(a=1500, b=5000)),
+        # telemt restarts: every user starts again from zero
+        m.add_user_octets(users(a=10, b=0)),
+        # a user missing from one answer, then back; a malformed row is skipped
+        m.add_user_octets(users(a=40)), m.add_user_octets(users(a=40, b=7, c=None))]
+assert seen == [6000, 6500, 6510, 6540, 6547], seen
+PY
+[ $? -eq 0 ] \
+    && ok "telemt exporter's byte total keeps climbing across a telemt restart" \
+    || bad "telemt_api_octets_total dips when telemt restarts or a user drops out"
+
+# --- an IPv6 endpoint must reach the geoip lookup as a bare address -------------
+python3 - "$ROOT/exporters" >/dev/null <<'PY'
+import sys, importlib.util
+sys.path.insert(0, sys.argv[1] + "/lib")
+for kind in ("wireguard", "amneziawg"):
+    spec = importlib.util.spec_from_file_location(kind + "exp", "%s/%s/main.py" % (sys.argv[1], kind))
+    m = importlib.util.module_from_spec(spec); spec.loader.exec_module(m)
+    f = m.extract_ip_from_endpoint
+    assert f("203.0.113.9:51820") == "203.0.113.9", kind
+    assert f("[2001:db8::1]:51820") == "2001:db8::1", kind       # was "[2001:db8::1]": every lookup missed
+    assert f("[fe80::1%eth0]:51820") == "fe80::1", kind
+    assert f("") == "", kind
+PY
+[ $? -eq 0 ] \
+    && ok "WireGuard and AmneziaWG exporters geolocate IPv6 endpoints" \
+    || bad "an IPv6 peer endpoint keeps its brackets, so its country always reads XX"
 
 echo ""
 echo "  passed: $pass   failed: $fail"

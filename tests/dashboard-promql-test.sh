@@ -171,6 +171,11 @@ add('wireguard_peer_transfer_rx_bytes{name="b"}', 10, 100)
 add('wireguard_peer_transfer_tx_bytes{name="b"}', 20, 100)
 add('amneziawg_peer_transfer_rx_bytes{name="a"}', 40)
 add('amneziawg_peer_transfer_tx_bytes{name="a"}', 60)
+add('trusttunnel_inbound_traffic_bytes{protocol_type="http2"}', 300, 85)
+add('trusttunnel_outbound_traffic_bytes{protocol_type="http2"}', 2500, 85)
+add('trusttunnel_inbound_traffic_bytes{protocol_type="http3"}', 100, 85)
+add('trusttunnel_outbound_traffic_bytes{protocol_type="http3"}', 900, 85)
+add('telemt_api_octets_total', 600, 75)        # one figure, both directions
 add('conduit_bytes_uploaded', 800, 70)
 add('conduit_bytes_downloaded', 7000, 70)
 # Snowflake counts in units of 1000 bytes: 2 and 5 "KB" a minute
@@ -187,13 +192,29 @@ want = {
     "xray":      inc(*pick("xray_inbound")),
     "WireGuard": inc(*pick("wireguard_")),
     "AmneziaWG": inc(*pick("amneziawg_")),
+    "TrustTunnel": inc(*pick("trusttunnel_")),
+    "Telegram MTProxy": inc(*pick("telemt_api_octets")),
     "Conduit (bridge)":   inc(*pick("conduit_")),
     "Snowflake (bridge)": inc(*pick("snowflake")),
 }
 total = sum(want.values())
-vpn = sum(want[k] for k in ("sing-box", "xray", "WireGuard", "AmneziaWG"))
+vpn = sum(want[k] for k in ("sing-box", "xray", "WireGuard", "AmneziaWG", "TrustTunnel", "Telegram MTProxy"))
 
-r, sb, xr, wg, awg = (load(f) for f in ("research.json", "singbox.json", "xray.json", "wireguard.json", "amneziawg.json"))
+# Peers by country: two peers in use, one that stopped before the range, and
+# provisioned peers that never connected (no endpoint, so the exporter says XX).
+# Counting every provisioned peer read 97% XX on a live server.
+def gauge(name, on):
+    S[name] = [1 if a <= t < b else 0 for t in range(N) for a, b in [on]]
+for kind in ("wireguard", "amneziawg"):
+    gauge('%s_peer_active{name="a",country="IR"}' % kind, (0, N))
+    gauge('%s_peer_active{name="b",country="IR"}' % kind, (70, 80))
+    gauge('%s_peer_active{name="c",country="DE"}' % kind, (100, 110))
+    gauge('%s_peer_active{name="gone",country="RU"}' % kind, (0, 30))
+    for i in range(5):
+        gauge('%s_peer_active{name="unused%d",country="XX"}' % (kind, i), (0, 0))
+
+r, sb, xr, wg, awg, cd = (load(f) for f in ("research.json", "singbox.json", "xray.json", "wireguard.json",
+                                            "amneziawg.json", "conduit.json"))
 y = json.dumps
 # fuzzy_compare: the extrapolated figures differ from Python's in the last float digit
 out = ["rule_files: [rules.yml]", "evaluation_interval: 1m", "fuzzy_compare: true", "tests:", "  - interval: 1m",
@@ -218,6 +239,8 @@ case(expr(r, "Traffic by protocol (selected range)", "C"), [
     ('{proto="vless-xhttp-reality", via="xray"}', want["xray"]),
     ('{proto="WireGuard", via="WireGuard"}', want["WireGuard"]),
     ('{proto="AmneziaWG", via="AmneziaWG"}', want["AmneziaWG"]),
+    ('{proto="TrustTunnel", via="Research"}', want["TrustTunnel"]),
+    ('{proto="Telegram MTProxy", via="Telegram"}', want["Telegram MTProxy"]),
     ('{proto="Conduit (bridge)", via="Conduit"}', want["Conduit (bridge)"]),
     ('{proto="Snowflake (bridge)", via="Snowflake"}', want["Snowflake (bridge)"]),
 ])
@@ -229,6 +252,14 @@ case(expr(xr, "Total Traffic (range)"), [("{}", want["xray"])])
 case(both(xr, "Uploaded (range)", "Downloaded (range)"), [("{}", want["xray"])])
 case(both(wg, "Received (range)", "Sent (range)"), [("{}", want["WireGuard"])])
 case(both(awg, "Received (range)", "Sent (range)"), [("{}", want["AmneziaWG"])])
+case(both(cd, "D/L (range)", "U/L (range)"), [("{}", want["Conduit (bridge)"])])
+# TrustTunnel splits by direction in the table; Telegram has a total only.
+only_tt = ' and on (proto) label_replace(vector(1), "proto", "TrustTunnel", "", "")'
+for ref, way in (("A", "outbound"), ("B", "inbound")):
+    case("(%s)%s" % (expr(r, "Traffic by protocol (selected range)", ref), only_tt),
+         [('{proto="TrustTunnel", via="Research"}', inc(*pick("trusttunnel_" + way)))])
+for d, kind in ((wg, "wireguard"), (awg, "amneziawg")):
+    case(expr(d, "Connected Peers by Country (selected range)"), [('{country="IR"}', 2), ('{country="DE"}', 1)])
 open(sys.argv[2], "w").write("\n".join(out) + "\n")
 PY
 
@@ -237,6 +268,8 @@ if [ "$rc" -eq 0 ]; then
     ok "Research's total, VPN/bridge split, engine pie and protocol table agree with each other"
     ok "each engine dashboard's range tiles equal its slice on Research, across a restart"
     ok "Snowflake's 1000-byte counters are scaled to bytes exactly once"
+    ok "TrustTunnel and Telegram MTProxy are in the total, the table and the pie; Conduit's tiles follow the range"
+    ok "peers by country counts peers connected in the range, not every provisioned peer"
 else
     bad "a traffic total does not reconcile:"
     printf '%s\n' "$res" | sed 's/^/        /' | cut -c1-600

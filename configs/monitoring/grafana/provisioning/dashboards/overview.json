@@ -98,7 +98,7 @@
       "targets": [
         {
           "refId": "A",
-          "expr": "(sum(rate(singbox_protocol_bytes_up[$__rate_interval])) or vector(0)) + (sum(rate(singbox_protocol_bytes_down[$__rate_interval])) or vector(0)) + (sum(rate(xray_inbound_upload_bytes[$__rate_interval])) or vector(0)) + (sum(rate(xray_inbound_download_bytes[$__rate_interval])) or vector(0)) + (sum(rate(wireguard_peer_transfer_rx_bytes[$__rate_interval])) or vector(0)) + (sum(rate(wireguard_peer_transfer_tx_bytes[$__rate_interval])) or vector(0)) + (sum(rate(amneziawg_peer_transfer_rx_bytes[$__rate_interval])) or vector(0)) + (sum(rate(amneziawg_peer_transfer_tx_bytes[$__rate_interval])) or vector(0))",
+          "expr": "(sum(rate(singbox_protocol_bytes_up[$__rate_interval])) or vector(0)) + (sum(rate(singbox_protocol_bytes_down[$__rate_interval])) or vector(0)) + (sum(rate(xray_inbound_upload_bytes[$__rate_interval])) or vector(0)) + (sum(rate(xray_inbound_download_bytes[$__rate_interval])) or vector(0)) + (sum(rate(wireguard_peer_transfer_rx_bytes[$__rate_interval])) or vector(0)) + (sum(rate(wireguard_peer_transfer_tx_bytes[$__rate_interval])) or vector(0)) + (sum(rate(amneziawg_peer_transfer_rx_bytes[$__rate_interval])) or vector(0)) + (sum(rate(amneziawg_peer_transfer_tx_bytes[$__rate_interval])) or vector(0)) + (sum(rate(trusttunnel_inbound_traffic_bytes[$__rate_interval])) or vector(0)) + (sum(rate(trusttunnel_outbound_traffic_bytes[$__rate_interval])) or vector(0)) + (sum(rate(telemt_api_octets_total[$__rate_interval])) or vector(0))",
           "datasource": {
             "type": "prometheus",
             "uid": "prometheus"
@@ -118,7 +118,7 @@
         "graphMode": "area",
         "textMode": "auto"
       },
-      "description": "Up plus down throughput of your VPN users across sing-box, Xray, WireGuard and AmneziaWG. The Conduit and Snowflake bridges are not included; see the Research dashboard for those."
+      "description": "Up plus down throughput of your VPN users across sing-box, Xray, WireGuard, AmneziaWG, TrustTunnel and Telegram MTProxy. The Conduit and Snowflake bridges are not included; see the Research dashboard for those."
     },
     {
       "id": 4,
@@ -359,6 +359,24 @@
             "type": "prometheus",
             "uid": "prometheus"
           }
+        },
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "sum(rate(trusttunnel_inbound_traffic_bytes[$__rate_interval]))+sum(rate(trusttunnel_outbound_traffic_bytes[$__rate_interval]))",
+          "legendFormat": "TrustTunnel",
+          "refId": "E"
+        },
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "sum(rate(telemt_api_octets_total[$__rate_interval]))",
+          "legendFormat": "Telegram",
+          "refId": "F"
         }
       ],
       "description": "Up+down throughput per protocol."

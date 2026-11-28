@@ -113,7 +113,7 @@
       "targets": [
         {
           "refId": "A",
-          "expr": "count(up{job=~\"singbox-users|xray-users|wireguard|amneziawg|conduit|telemt-api|snowflake-proxy\"}==1)",
+          "expr": "count(up{job=~\"singbox-users|xray-users|wireguard|amneziawg|conduit|telemt-api|snowflake-proxy|trusttunnel\"}==1)",
           "datasource": {
             "type": "prometheus",
             "uid": "prometheus"
@@ -121,7 +121,7 @@
           "instant": true
         }
       ],
-      "description": "Protocol engines that have their own exporter and are up right now: sing-box, Xray, WireGuard, AmneziaWG, Telegram, Snowflake, Conduit.",
+      "description": "Protocol engines that report their own metrics and are up right now: sing-box, Xray, WireGuard, AmneziaWG, TrustTunnel, Telegram, Snowflake, Conduit.",
       "options": {
         "reduceOptions": {
           "calcs": [
@@ -260,7 +260,7 @@
       "targets": [
         {
           "refId": "A",
-          "expr": "(sum(increase(singbox_protocol_bytes_down[$__range])) or vector(0)) + (sum(increase(singbox_protocol_bytes_up[$__range])) or vector(0)) + (sum(increase(xray_inbound_download_bytes[$__range])) or vector(0)) + (sum(increase(xray_inbound_upload_bytes[$__range])) or vector(0)) + (sum(increase(wireguard_peer_transfer_tx_bytes[$__range])) or vector(0)) + (sum(increase(wireguard_peer_transfer_rx_bytes[$__range])) or vector(0)) + (sum(increase(amneziawg_peer_transfer_tx_bytes[$__range])) or vector(0)) + (sum(increase(amneziawg_peer_transfer_rx_bytes[$__range])) or vector(0)) + (sum(increase(conduit_bytes_downloaded[$__range])) or vector(0)) + (sum(increase(conduit_bytes_uploaded[$__range])) or vector(0)) + (sum(increase(tor_snowflake_proxy_traffic_inbound_bytes_total[$__range])) * 1000 or vector(0)) + (sum(increase(tor_snowflake_proxy_traffic_outbound_bytes_total[$__range])) * 1000 or vector(0))",
+          "expr": "(sum(increase(singbox_protocol_bytes_down[$__range])) or vector(0)) + (sum(increase(singbox_protocol_bytes_up[$__range])) or vector(0)) + (sum(increase(xray_inbound_download_bytes[$__range])) or vector(0)) + (sum(increase(xray_inbound_upload_bytes[$__range])) or vector(0)) + (sum(increase(wireguard_peer_transfer_tx_bytes[$__range])) or vector(0)) + (sum(increase(wireguard_peer_transfer_rx_bytes[$__range])) or vector(0)) + (sum(increase(amneziawg_peer_transfer_tx_bytes[$__range])) or vector(0)) + (sum(increase(amneziawg_peer_transfer_rx_bytes[$__range])) or vector(0)) + (sum(increase(trusttunnel_outbound_traffic_bytes[$__range])) or vector(0)) + (sum(increase(trusttunnel_inbound_traffic_bytes[$__range])) or vector(0)) + (sum(increase(telemt_api_octets_total[$__range])) or vector(0)) + (sum(increase(conduit_bytes_downloaded[$__range])) or vector(0)) + (sum(increase(conduit_bytes_uploaded[$__range])) or vector(0)) + (sum(increase(tor_snowflake_proxy_traffic_inbound_bytes_total[$__range])) * 1000 or vector(0)) + (sum(increase(tor_snowflake_proxy_traffic_outbound_bytes_total[$__range])) * 1000 or vector(0))",
           "datasource": {
             "type": "prometheus",
             "uid": "prometheus"
@@ -305,7 +305,7 @@
       "targets": [
         {
           "refId": "A",
-          "expr": "(sum(increase(singbox_protocol_bytes_down[$__range])) or vector(0)) + (sum(increase(singbox_protocol_bytes_up[$__range])) or vector(0)) + (sum(increase(xray_inbound_download_bytes[$__range])) or vector(0)) + (sum(increase(xray_inbound_upload_bytes[$__range])) or vector(0)) + (sum(increase(wireguard_peer_transfer_tx_bytes[$__range])) or vector(0)) + (sum(increase(wireguard_peer_transfer_rx_bytes[$__range])) or vector(0)) + (sum(increase(amneziawg_peer_transfer_tx_bytes[$__range])) or vector(0)) + (sum(increase(amneziawg_peer_transfer_rx_bytes[$__range])) or vector(0))",
+          "expr": "(sum(increase(singbox_protocol_bytes_down[$__range])) or vector(0)) + (sum(increase(singbox_protocol_bytes_up[$__range])) or vector(0)) + (sum(increase(xray_inbound_download_bytes[$__range])) or vector(0)) + (sum(increase(xray_inbound_upload_bytes[$__range])) or vector(0)) + (sum(increase(wireguard_peer_transfer_tx_bytes[$__range])) or vector(0)) + (sum(increase(wireguard_peer_transfer_rx_bytes[$__range])) or vector(0)) + (sum(increase(amneziawg_peer_transfer_tx_bytes[$__range])) or vector(0)) + (sum(increase(amneziawg_peer_transfer_rx_bytes[$__range])) or vector(0)) + (sum(increase(trusttunnel_outbound_traffic_bytes[$__range])) or vector(0)) + (sum(increase(trusttunnel_inbound_traffic_bytes[$__range])) or vector(0)) + (sum(increase(telemt_api_octets_total[$__range])) or vector(0))",
           "datasource": {
             "type": "prometheus",
             "uid": "prometheus"
@@ -313,7 +313,7 @@
           "instant": true
         }
       ],
-      "description": "sing-box, Xray, WireGuard and AmneziaWG in the selected time range, up plus down. Payload as each engine counts it, once per byte; it matches the per-protocol dashboards at the same time range.",
+      "description": "sing-box, Xray, WireGuard, AmneziaWG, TrustTunnel and Telegram MTProxy in the selected time range, up plus down. Payload as each engine counts it, once per byte; it matches the per-protocol dashboards at the same time range.",
       "options": {
         "reduceOptions": {
           "calcs": [
@@ -440,7 +440,7 @@
       "targets": [
         {
           "refId": "A",
-          "expr": "sum by (proto, via) (label_replace(label_replace(sum by (protocol) (increase(singbox_protocol_bytes_down[$__range])), \"proto\", \"$1\", \"protocol\", \"(?:[^/]+/)?(.+?)(?:-in)?\"), \"via\", \"sing-box\", \"\", \"\") or label_replace(label_replace(sum by (inbound) (increase(xray_inbound_download_bytes[$__range])), \"proto\", \"$1\", \"inbound\", \"(.+)\"), \"via\", \"xray\", \"\", \"\") or label_replace(label_replace(sum(increase(wireguard_peer_transfer_tx_bytes[$__range])), \"proto\", \"WireGuard\", \"\", \"\"), \"via\", \"WireGuard\", \"\", \"\") or label_replace(label_replace(sum(increase(amneziawg_peer_transfer_tx_bytes[$__range])), \"proto\", \"AmneziaWG\", \"\", \"\"), \"via\", \"AmneziaWG\", \"\", \"\") or label_replace(label_replace(sum(increase(conduit_bytes_downloaded[$__range])), \"proto\", \"Conduit (bridge)\", \"\", \"\"), \"via\", \"Conduit\", \"\", \"\") or label_replace(label_replace(sum(increase(tor_snowflake_proxy_traffic_inbound_bytes_total[$__range])) * 1000, \"proto\", \"Snowflake (bridge)\", \"\", \"\"), \"via\", \"Snowflake\", \"\", \"\"))",
+          "expr": "sum by (proto, via) (label_replace(label_replace(sum by (protocol) (increase(singbox_protocol_bytes_down[$__range])), \"proto\", \"$1\", \"protocol\", \"(?:[^/]+/)?(.+?)(?:-in)?\"), \"via\", \"sing-box\", \"\", \"\") or label_replace(label_replace(sum by (inbound) (increase(xray_inbound_download_bytes[$__range])), \"proto\", \"$1\", \"inbound\", \"(.+)\"), \"via\", \"xray\", \"\", \"\") or label_replace(label_replace(sum(increase(wireguard_peer_transfer_tx_bytes[$__range])), \"proto\", \"WireGuard\", \"\", \"\"), \"via\", \"WireGuard\", \"\", \"\") or label_replace(label_replace(sum(increase(amneziawg_peer_transfer_tx_bytes[$__range])), \"proto\", \"AmneziaWG\", \"\", \"\"), \"via\", \"AmneziaWG\", \"\", \"\") or label_replace(label_replace(sum(increase(conduit_bytes_downloaded[$__range])), \"proto\", \"Conduit (bridge)\", \"\", \"\"), \"via\", \"Conduit\", \"\", \"\") or label_replace(label_replace(sum(increase(tor_snowflake_proxy_traffic_inbound_bytes_total[$__range])) * 1000, \"proto\", \"Snowflake (bridge)\", \"\", \"\"), \"via\", \"Snowflake\", \"\", \"\") or label_replace(label_replace(sum(increase(trusttunnel_outbound_traffic_bytes[$__range])), \"proto\", \"TrustTunnel\", \"\", \"\"), \"via\", \"Research\", \"\", \"\"))",
           "datasource": {
             "type": "prometheus",
             "uid": "prometheus"
@@ -450,7 +450,7 @@
         },
         {
           "refId": "B",
-          "expr": "sum by (proto, via) (label_replace(label_replace(sum by (protocol) (increase(singbox_protocol_bytes_up[$__range])), \"proto\", \"$1\", \"protocol\", \"(?:[^/]+/)?(.+?)(?:-in)?\"), \"via\", \"sing-box\", \"\", \"\") or label_replace(label_replace(sum by (inbound) (increase(xray_inbound_upload_bytes[$__range])), \"proto\", \"$1\", \"inbound\", \"(.+)\"), \"via\", \"xray\", \"\", \"\") or label_replace(label_replace(sum(increase(wireguard_peer_transfer_rx_bytes[$__range])), \"proto\", \"WireGuard\", \"\", \"\"), \"via\", \"WireGuard\", \"\", \"\") or label_replace(label_replace(sum(increase(amneziawg_peer_transfer_rx_bytes[$__range])), \"proto\", \"AmneziaWG\", \"\", \"\"), \"via\", \"AmneziaWG\", \"\", \"\") or label_replace(label_replace(sum(increase(conduit_bytes_uploaded[$__range])), \"proto\", \"Conduit (bridge)\", \"\", \"\"), \"via\", \"Conduit\", \"\", \"\") or label_replace(label_replace(sum(increase(tor_snowflake_proxy_traffic_outbound_bytes_total[$__range])) * 1000, \"proto\", \"Snowflake (bridge)\", \"\", \"\"), \"via\", \"Snowflake\", \"\", \"\"))",
+          "expr": "sum by (proto, via) (label_replace(label_replace(sum by (protocol) (increase(singbox_protocol_bytes_up[$__range])), \"proto\", \"$1\", \"protocol\", \"(?:[^/]+/)?(.+?)(?:-in)?\"), \"via\", \"sing-box\", \"\", \"\") or label_replace(label_replace(sum by (inbound) (increase(xray_inbound_upload_bytes[$__range])), \"proto\", \"$1\", \"inbound\", \"(.+)\"), \"via\", \"xray\", \"\", \"\") or label_replace(label_replace(sum(increase(wireguard_peer_transfer_rx_bytes[$__range])), \"proto\", \"WireGuard\", \"\", \"\"), \"via\", \"WireGuard\", \"\", \"\") or label_replace(label_replace(sum(increase(amneziawg_peer_transfer_rx_bytes[$__range])), \"proto\", \"AmneziaWG\", \"\", \"\"), \"via\", \"AmneziaWG\", \"\", \"\") or label_replace(label_replace(sum(increase(conduit_bytes_uploaded[$__range])), \"proto\", \"Conduit (bridge)\", \"\", \"\"), \"via\", \"Conduit\", \"\", \"\") or label_replace(label_replace(sum(increase(tor_snowflake_proxy_traffic_outbound_bytes_total[$__range])) * 1000, \"proto\", \"Snowflake (bridge)\", \"\", \"\"), \"via\", \"Snowflake\", \"\", \"\") or label_replace(label_replace(sum(increase(trusttunnel_inbound_traffic_bytes[$__range])), \"proto\", \"TrustTunnel\", \"\", \"\"), \"via\", \"Research\", \"\", \"\"))",
           "datasource": {
             "type": "prometheus",
             "uid": "prometheus"
@@ -460,7 +460,7 @@
         },
         {
           "refId": "C",
-          "expr": "sum by (proto, via) (label_replace(label_replace(label_replace(sum by (protocol) (increase(singbox_protocol_bytes_down[$__range])), \"proto\", \"$1\", \"protocol\", \"(?:[^/]+/)?(.+?)(?:-in)?\"), \"via\", \"sing-box\", \"\", \"\") or label_replace(label_replace(sum by (inbound) (increase(xray_inbound_download_bytes[$__range])), \"proto\", \"$1\", \"inbound\", \"(.+)\"), \"via\", \"xray\", \"\", \"\") or label_replace(label_replace(sum(increase(wireguard_peer_transfer_tx_bytes[$__range])), \"proto\", \"WireGuard\", \"\", \"\"), \"via\", \"WireGuard\", \"\", \"\") or label_replace(label_replace(sum(increase(amneziawg_peer_transfer_tx_bytes[$__range])), \"proto\", \"AmneziaWG\", \"\", \"\"), \"via\", \"AmneziaWG\", \"\", \"\") or label_replace(label_replace(sum(increase(conduit_bytes_downloaded[$__range])), \"proto\", \"Conduit (bridge)\", \"\", \"\"), \"via\", \"Conduit\", \"\", \"\") or label_replace(label_replace(sum(increase(tor_snowflake_proxy_traffic_inbound_bytes_total[$__range])) * 1000, \"proto\", \"Snowflake (bridge)\", \"\", \"\"), \"via\", \"Snowflake\", \"\", \"\"), \"dir\", \"down\", \"\", \"\") or label_replace(label_replace(label_replace(sum by (protocol) (increase(singbox_protocol_bytes_up[$__range])), \"proto\", \"$1\", \"protocol\", \"(?:[^/]+/)?(.+?)(?:-in)?\"), \"via\", \"sing-box\", \"\", \"\") or label_replace(label_replace(sum by (inbound) (increase(xray_inbound_upload_bytes[$__range])), \"proto\", \"$1\", \"inbound\", \"(.+)\"), \"via\", \"xray\", \"\", \"\") or label_replace(label_replace(sum(increase(wireguard_peer_transfer_rx_bytes[$__range])), \"proto\", \"WireGuard\", \"\", \"\"), \"via\", \"WireGuard\", \"\", \"\") or label_replace(label_replace(sum(increase(amneziawg_peer_transfer_rx_bytes[$__range])), \"proto\", \"AmneziaWG\", \"\", \"\"), \"via\", \"AmneziaWG\", \"\", \"\") or label_replace(label_replace(sum(increase(conduit_bytes_uploaded[$__range])), \"proto\", \"Conduit (bridge)\", \"\", \"\"), \"via\", \"Conduit\", \"\", \"\") or label_replace(label_replace(sum(increase(tor_snowflake_proxy_traffic_outbound_bytes_total[$__range])) * 1000, \"proto\", \"Snowflake (bridge)\", \"\", \"\"), \"via\", \"Snowflake\", \"\", \"\"), \"dir\", \"up\", \"\", \"\"))",
+          "expr": "sum by (proto, via) (label_replace(label_replace(label_replace(sum by (protocol) (increase(singbox_protocol_bytes_down[$__range])), \"proto\", \"$1\", \"protocol\", \"(?:[^/]+/)?(.+?)(?:-in)?\"), \"via\", \"sing-box\", \"\", \"\") or label_replace(label_replace(sum by (inbound) (increase(xray_inbound_download_bytes[$__range])), \"proto\", \"$1\", \"inbound\", \"(.+)\"), \"via\", \"xray\", \"\", \"\") or label_replace(label_replace(sum(increase(wireguard_peer_transfer_tx_bytes[$__range])), \"proto\", \"WireGuard\", \"\", \"\"), \"via\", \"WireGuard\", \"\", \"\") or label_replace(label_replace(sum(increase(amneziawg_peer_transfer_tx_bytes[$__range])), \"proto\", \"AmneziaWG\", \"\", \"\"), \"via\", \"AmneziaWG\", \"\", \"\") or label_replace(label_replace(sum(increase(conduit_bytes_downloaded[$__range])), \"proto\", \"Conduit (bridge)\", \"\", \"\"), \"via\", \"Conduit\", \"\", \"\") or label_replace(label_replace(sum(increase(tor_snowflake_proxy_traffic_inbound_bytes_total[$__range])) * 1000, \"proto\", \"Snowflake (bridge)\", \"\", \"\"), \"via\", \"Snowflake\", \"\", \"\") or label_replace(label_replace(sum(increase(trusttunnel_outbound_traffic_bytes[$__range])), \"proto\", \"TrustTunnel\", \"\", \"\"), \"via\", \"Research\", \"\", \"\"), \"dir\", \"down\", \"\", \"\") or label_replace(label_replace(label_replace(sum by (protocol) (increase(singbox_protocol_bytes_up[$__range])), \"proto\", \"$1\", \"protocol\", \"(?:[^/]+/)?(.+?)(?:-in)?\"), \"via\", \"sing-box\", \"\", \"\") or label_replace(label_replace(sum by (inbound) (increase(xray_inbound_upload_bytes[$__range])), \"proto\", \"$1\", \"inbound\", \"(.+)\"), \"via\", \"xray\", \"\", \"\") or label_replace(label_replace(sum(increase(wireguard_peer_transfer_rx_bytes[$__range])), \"proto\", \"WireGuard\", \"\", \"\"), \"via\", \"WireGuard\", \"\", \"\") or label_replace(label_replace(sum(increase(amneziawg_peer_transfer_rx_bytes[$__range])), \"proto\", \"AmneziaWG\", \"\", \"\"), \"via\", \"AmneziaWG\", \"\", \"\") or label_replace(label_replace(sum(increase(conduit_bytes_uploaded[$__range])), \"proto\", \"Conduit (bridge)\", \"\", \"\"), \"via\", \"Conduit\", \"\", \"\") or label_replace(label_replace(sum(increase(tor_snowflake_proxy_traffic_outbound_bytes_total[$__range])) * 1000, \"proto\", \"Snowflake (bridge)\", \"\", \"\"), \"via\", \"Snowflake\", \"\", \"\") or label_replace(label_replace(sum(increase(trusttunnel_inbound_traffic_bytes[$__range])), \"proto\", \"TrustTunnel\", \"\", \"\"), \"via\", \"Research\", \"\", \"\"), \"dir\", \"up\", \"\", \"\") or label_replace(label_replace(label_replace(sum(increase(telemt_api_octets_total[$__range])), \"proto\", \"Telegram MTProxy\", \"\", \"\"), \"via\", \"Telegram\", \"\", \"\"), \"dir\", \"both\", \"\", \"\"))",
           "datasource": {
             "type": "prometheus",
             "uid": "prometheus"
@@ -469,7 +469,7 @@
           "format": "table"
         }
       ],
-      "description": "One row per inbound or transport, with the dashboard that carries its detail. Download is towards the client. The Total column adds up to the Total protocol traffic tile. sing-box rows are its inbounds; mixed is the local SOCKS inbound the dnstt and Slipstream DNS tunnels hand their traffic to. Telegram MTProxy, TrustTunnel, MasterDNS and GooseRelay keep no byte counter, so they appear only in the container table below.",
+      "description": "One row per inbound or transport, with the dashboard that carries its detail. Download is towards the client. The Total column adds up to the Total protocol traffic tile. sing-box rows are its inbounds; mixed is the local SOCKS inbound that dnstt, Slipstream and MasterDNS hand their traffic to, so those three are counted there. Telegram MTProxy reports one figure for both directions, so it has a Total only. TrustTunnel and Telegram appear once their counters exist (TrustTunnel's metrics listener and the Telegram exporter's byte counter are new). GooseRelay keeps no byte counter and appears only in the container table below.",
       "transformations": [
         {
           "id": "merge",
@@ -607,7 +607,7 @@
       "targets": [
         {
           "refId": "A",
-          "expr": "sum by (proto) (label_replace(label_replace(label_replace(sum by (protocol) (rate(singbox_protocol_bytes_down[$__rate_interval])), \"proto\", \"$1\", \"protocol\", \"(?:[^/]+/)?(.+?)(?:-in)?\"), \"via\", \"sing-box\", \"\", \"\") or label_replace(label_replace(sum by (inbound) (rate(xray_inbound_download_bytes[$__rate_interval])), \"proto\", \"$1\", \"inbound\", \"(.+)\"), \"via\", \"xray\", \"\", \"\") or label_replace(label_replace(sum(rate(wireguard_peer_transfer_tx_bytes[$__rate_interval])), \"proto\", \"WireGuard\", \"\", \"\"), \"via\", \"WireGuard\", \"\", \"\") or label_replace(label_replace(sum(rate(amneziawg_peer_transfer_tx_bytes[$__rate_interval])), \"proto\", \"AmneziaWG\", \"\", \"\"), \"via\", \"AmneziaWG\", \"\", \"\") or label_replace(label_replace(sum(rate(conduit_bytes_downloaded[$__rate_interval])), \"proto\", \"Conduit (bridge)\", \"\", \"\"), \"via\", \"Conduit\", \"\", \"\") or label_replace(label_replace(sum(rate(tor_snowflake_proxy_traffic_inbound_bytes_total[$__rate_interval])) * 1000, \"proto\", \"Snowflake (bridge)\", \"\", \"\"), \"via\", \"Snowflake\", \"\", \"\"), \"dir\", \"down\", \"\", \"\") or label_replace(label_replace(label_replace(sum by (protocol) (rate(singbox_protocol_bytes_up[$__rate_interval])), \"proto\", \"$1\", \"protocol\", \"(?:[^/]+/)?(.+?)(?:-in)?\"), \"via\", \"sing-box\", \"\", \"\") or label_replace(label_replace(sum by (inbound) (rate(xray_inbound_upload_bytes[$__rate_interval])), \"proto\", \"$1\", \"inbound\", \"(.+)\"), \"via\", \"xray\", \"\", \"\") or label_replace(label_replace(sum(rate(wireguard_peer_transfer_rx_bytes[$__rate_interval])), \"proto\", \"WireGuard\", \"\", \"\"), \"via\", \"WireGuard\", \"\", \"\") or label_replace(label_replace(sum(rate(amneziawg_peer_transfer_rx_bytes[$__rate_interval])), \"proto\", \"AmneziaWG\", \"\", \"\"), \"via\", \"AmneziaWG\", \"\", \"\") or label_replace(label_replace(sum(rate(conduit_bytes_uploaded[$__rate_interval])), \"proto\", \"Conduit (bridge)\", \"\", \"\"), \"via\", \"Conduit\", \"\", \"\") or label_replace(label_replace(sum(rate(tor_snowflake_proxy_traffic_outbound_bytes_total[$__rate_interval])) * 1000, \"proto\", \"Snowflake (bridge)\", \"\", \"\"), \"via\", \"Snowflake\", \"\", \"\"), \"dir\", \"up\", \"\", \"\"))",
+          "expr": "sum by (proto) (label_replace(label_replace(label_replace(sum by (protocol) (rate(singbox_protocol_bytes_down[$__rate_interval])), \"proto\", \"$1\", \"protocol\", \"(?:[^/]+/)?(.+?)(?:-in)?\"), \"via\", \"sing-box\", \"\", \"\") or label_replace(label_replace(sum by (inbound) (rate(xray_inbound_download_bytes[$__rate_interval])), \"proto\", \"$1\", \"inbound\", \"(.+)\"), \"via\", \"xray\", \"\", \"\") or label_replace(label_replace(sum(rate(wireguard_peer_transfer_tx_bytes[$__rate_interval])), \"proto\", \"WireGuard\", \"\", \"\"), \"via\", \"WireGuard\", \"\", \"\") or label_replace(label_replace(sum(rate(amneziawg_peer_transfer_tx_bytes[$__rate_interval])), \"proto\", \"AmneziaWG\", \"\", \"\"), \"via\", \"AmneziaWG\", \"\", \"\") or label_replace(label_replace(sum(rate(conduit_bytes_downloaded[$__rate_interval])), \"proto\", \"Conduit (bridge)\", \"\", \"\"), \"via\", \"Conduit\", \"\", \"\") or label_replace(label_replace(sum(rate(tor_snowflake_proxy_traffic_inbound_bytes_total[$__rate_interval])) * 1000, \"proto\", \"Snowflake (bridge)\", \"\", \"\"), \"via\", \"Snowflake\", \"\", \"\") or label_replace(label_replace(sum(rate(trusttunnel_outbound_traffic_bytes[$__rate_interval])), \"proto\", \"TrustTunnel\", \"\", \"\"), \"via\", \"Research\", \"\", \"\"), \"dir\", \"down\", \"\", \"\") or label_replace(label_replace(label_replace(sum by (protocol) (rate(singbox_protocol_bytes_up[$__rate_interval])), \"proto\", \"$1\", \"protocol\", \"(?:[^/]+/)?(.+?)(?:-in)?\"), \"via\", \"sing-box\", \"\", \"\") or label_replace(label_replace(sum by (inbound) (rate(xray_inbound_upload_bytes[$__rate_interval])), \"proto\", \"$1\", \"inbound\", \"(.+)\"), \"via\", \"xray\", \"\", \"\") or label_replace(label_replace(sum(rate(wireguard_peer_transfer_rx_bytes[$__rate_interval])), \"proto\", \"WireGuard\", \"\", \"\"), \"via\", \"WireGuard\", \"\", \"\") or label_replace(label_replace(sum(rate(amneziawg_peer_transfer_rx_bytes[$__rate_interval])), \"proto\", \"AmneziaWG\", \"\", \"\"), \"via\", \"AmneziaWG\", \"\", \"\") or label_replace(label_replace(sum(rate(conduit_bytes_uploaded[$__rate_interval])), \"proto\", \"Conduit (bridge)\", \"\", \"\"), \"via\", \"Conduit\", \"\", \"\") or label_replace(label_replace(sum(rate(tor_snowflake_proxy_traffic_outbound_bytes_total[$__rate_interval])) * 1000, \"proto\", \"Snowflake (bridge)\", \"\", \"\"), \"via\", \"Snowflake\", \"\", \"\") or label_replace(label_replace(sum(rate(trusttunnel_inbound_traffic_bytes[$__rate_interval])), \"proto\", \"TrustTunnel\", \"\", \"\"), \"via\", \"Research\", \"\", \"\"), \"dir\", \"up\", \"\", \"\") or label_replace(label_replace(label_replace(sum(rate(telemt_api_octets_total[$__rate_interval])), \"proto\", \"Telegram MTProxy\", \"\", \"\"), \"via\", \"Telegram\", \"\", \"\"), \"dir\", \"both\", \"\", \"\"))",
           "datasource": {
             "type": "prometheus",
             "uid": "prometheus"
@@ -684,7 +684,7 @@
           "format": "table"
         }
       ],
-      "description": "Bytes on each protocol container's own network interface in the selected time range. Wire traffic, both legs: a proxy's figure here is roughly twice its payload in the table above, plus protocol overhead. It is the only measure for transports that keep no byte counter of their own (Telegram MTProxy, TrustTunnel, MasterDNS, GooseRelay). Snowflake is absent: it uses the host's network, so its container counters are the whole server's.",
+      "description": "Bytes on each protocol container's own network interface in the selected time range. Wire traffic, both legs: a proxy's figure here is roughly twice its payload in the table above, plus protocol overhead. It is the only measure for GooseRelay, which keeps no byte counter, and the only per-tunnel measure for dnstt, Slipstream and MasterDNS, whose payload is counted together under sing-box's mixed inbound. Snowflake is absent: it uses the host's network, so its container counters are the whole server's.",
       "transformations": [
         {
           "id": "merge",
@@ -736,7 +736,7 @@
       },
       "options": {
         "mode": "markdown",
-        "content": "**Protocol traffic** is payload, counted once by the engine that carried it: sing-box (Clash API), Xray (stats API), WireGuard and AmneziaWG (kernel peer counters), Conduit and Snowflake (their own metrics). The tiles, the table and the pie all read the same counters with `increase()` over the selected range, so they add up to each other and to the per-protocol dashboards.\n\n**Wire traffic** (server network, container network) is what crossed an interface. Every proxied byte crosses twice, and framing, handshakes, retransmits and packet headers ride on top. Expect wire to be 2 to 3 times payload; a much larger gap means traffic no protocol counter saw.\n\n**Not in the protocol total:** Telegram MTProxy, TrustTunnel, MasterDNS and GooseRelay (no byte counter; see the container table). **Counted inside sing-box:** dnstt and Slipstream (the `mixed` inbound). **Counted inside WireGuard:** wstunnel."
+        "content": "**Protocol traffic** is payload, counted once by the engine that carried it: sing-box (Clash API), Xray (stats API), WireGuard and AmneziaWG (kernel peer counters), TrustTunnel (its metrics endpoint), Telegram MTProxy (telemt's API), Conduit and Snowflake (their own metrics). The tiles, the table and the pie all read the same counters with `increase()` over the selected range, so they add up to each other and to the per-protocol dashboards.\n\n**Wire traffic** (server network, container network) is what crossed an interface. Every proxied byte crosses twice, and framing, handshakes, retransmits and packet headers ride on top. Expect wire to be 2 to 3 times payload; a much larger gap means traffic no protocol counter saw.\n\n**Not in the protocol total:** GooseRelay (no byte counter; see the container table). **Counted inside sing-box:** dnstt, Slipstream and MasterDNS (they exit through the `mixed` inbound, so adding them again would count them twice). **Counted inside WireGuard:** wstunnel."
       }
     },
     {
@@ -1069,7 +1069,7 @@
       "targets": [
         {
           "refId": "A",
-          "expr": "label_replace(sum(increase(singbox_protocol_bytes_down[$__range])) + sum(increase(singbox_protocol_bytes_up[$__range])), \"proto\", \"sing-box\", \"\", \"\") or label_replace(sum(increase(xray_inbound_download_bytes[$__range])) + sum(increase(xray_inbound_upload_bytes[$__range])), \"proto\", \"xray\", \"\", \"\") or label_replace(sum(increase(wireguard_peer_transfer_tx_bytes[$__range])) + sum(increase(wireguard_peer_transfer_rx_bytes[$__range])), \"proto\", \"WireGuard\", \"\", \"\") or label_replace(sum(increase(amneziawg_peer_transfer_tx_bytes[$__range])) + sum(increase(amneziawg_peer_transfer_rx_bytes[$__range])), \"proto\", \"AmneziaWG\", \"\", \"\") or label_replace(sum(increase(conduit_bytes_downloaded[$__range])) + sum(increase(conduit_bytes_uploaded[$__range])), \"proto\", \"Conduit (bridge)\", \"\", \"\") or label_replace(sum(increase(tor_snowflake_proxy_traffic_inbound_bytes_total[$__range])) * 1000 + sum(increase(tor_snowflake_proxy_traffic_outbound_bytes_total[$__range])) * 1000, \"proto\", \"Snowflake (bridge)\", \"\", \"\")",
+          "expr": "label_replace(sum(increase(singbox_protocol_bytes_down[$__range])) + sum(increase(singbox_protocol_bytes_up[$__range])), \"proto\", \"sing-box\", \"\", \"\") or label_replace(sum(increase(xray_inbound_download_bytes[$__range])) + sum(increase(xray_inbound_upload_bytes[$__range])), \"proto\", \"xray\", \"\", \"\") or label_replace(sum(increase(wireguard_peer_transfer_tx_bytes[$__range])) + sum(increase(wireguard_peer_transfer_rx_bytes[$__range])), \"proto\", \"WireGuard\", \"\", \"\") or label_replace(sum(increase(amneziawg_peer_transfer_tx_bytes[$__range])) + sum(increase(amneziawg_peer_transfer_rx_bytes[$__range])), \"proto\", \"AmneziaWG\", \"\", \"\") or label_replace(sum(increase(conduit_bytes_downloaded[$__range])) + sum(increase(conduit_bytes_uploaded[$__range])), \"proto\", \"Conduit (bridge)\", \"\", \"\") or label_replace(sum(increase(tor_snowflake_proxy_traffic_inbound_bytes_total[$__range])) * 1000 + sum(increase(tor_snowflake_proxy_traffic_outbound_bytes_total[$__range])) * 1000, \"proto\", \"Snowflake (bridge)\", \"\", \"\") or label_replace(sum(increase(trusttunnel_outbound_traffic_bytes[$__range])) + sum(increase(trusttunnel_inbound_traffic_bytes[$__range])), \"proto\", \"TrustTunnel\", \"\", \"\") or label_replace(sum(increase(telemt_api_octets_total[$__range])), \"proto\", \"Telegram MTProxy\", \"\", \"\")",
           "datasource": {
             "type": "prometheus",
             "uid": "prometheus"
@@ -3318,7 +3318,7 @@
     {
       "id": 21,
       "type": "row",
-      "title": "Destination ports & protocols (sing-box, named sites only)",
+      "title": "Destination ports & protocols (sing-box)",
       "collapsed": false,
       "gridPos": {
         "h": 1,
@@ -3510,7 +3510,7 @@
           "instant": true
         }
       ],
-      "description": "Destination ports. Colours match the protocol pie. Top 14. Covers traffic to named sites only: bytes folded into 'other' carry no port, so this adds up to less than sing-box's total, often much less.",
+      "description": "Destination ports. Colours match the protocol pie. Top 14. Covers every sing-box byte recorded from this version on: traffic to sites below the client threshold is kept under site 'other', where a port is named once enough distinct clients have used it and is port 'other' until then. Hours recorded earlier only have ports for named sites; the Port coverage tile shows how much of the selected range is attributed.",
       "options": {
         "pieType": "donut",
         "legend": {
@@ -3829,7 +3829,7 @@
           "instant": true
         }
       ],
-      "description": "Ports mapped to protocols, keyed on (port, network): 443/tcp=HTTPS, 443/udp=HTTP/3 (QUIC), 53=DNS, 853=DoT, 19302/3478=STUN. Unmapped fold into 'other'. Covers traffic to named sites only: bytes folded into 'other' carry no port, so this adds up to less than sing-box's total, often much less.",
+      "description": "Ports mapped to protocols, keyed on (port, network): 443/tcp=HTTPS, 443/udp=HTTP/3 (QUIC), 53=DNS, 853=DoT, 19302/3478=STUN. Unmapped ports, and ports too few clients used to be named, fold into 'other'. Covers every sing-box byte recorded from this version on: traffic to sites below the client threshold is kept under site 'other', where a port is named once enough distinct clients have used it and is port 'other' until then. Hours recorded earlier only have ports for named sites; the Port coverage tile shows how much of the selected range is attributed.",
       "options": {
         "pieType": "donut",
         "legend": {
@@ -3860,7 +3860,7 @@
       },
       "gridPos": {
         "h": 6,
-        "w": 7,
+        "w": 4,
         "x": 17,
         "y": 74
       },
@@ -3881,7 +3881,71 @@
           "instant": true
         }
       ],
-      "description": "Share of port-443 bytes over UDP (HTTP/3 / QUIC) vs TCP (HTTPS). Covers traffic to named sites only: bytes folded into 'other' carry no port, so this adds up to less than sing-box's total, often much less.",
+      "description": "Share of port-443 bytes over UDP (HTTP/3 / QUIC) vs TCP (HTTPS). Covers every sing-box byte recorded from this version on: traffic to sites below the client threshold is kept under site 'other', where a port is named once enough distinct clients have used it and is port 'other' until then. Hours recorded earlier only have ports for named sites; the Port coverage tile shows how much of the selected range is attributed.",
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "colorMode": "none",
+        "graphMode": "none",
+        "textMode": "auto"
+      }
+    },
+    {
+      "id": 46,
+      "type": "stat",
+      "title": "Port coverage",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "gridPos": {
+        "h": 6,
+        "w": 3,
+        "x": 21,
+        "y": 74
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "percent",
+          "max": 100,
+          "min": 0,
+          "decimals": 0,
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "orange",
+                "value": null
+              },
+              {
+                "color": "green",
+                "value": 95
+              }
+            ]
+          },
+          "color": {
+            "mode": "thresholds"
+          }
+        },
+        "overrides": []
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "sum(increase(moav_site_port_bytes_total[$__range])) / clamp_min(sum(increase(moav_site_traffic_bytes_total[$__range])), 1) * 100",
+          "instant": true,
+          "refId": "A"
+        }
+      ],
+      "description": "Share of sing-box's bytes in the selected range that carry a destination port, so how much of the traffic the panels in this row describe. Port counters were kept for named sites only before (38% of the bytes on a live server); they cover every byte now, so this climbs to 100% as the range fills with hours recorded after the update.",
       "options": {
         "reduceOptions": {
           "calcs": [
@@ -3927,7 +3991,7 @@
           "instant": true
         }
       ],
-      "description": "Transport split. Covers traffic to named sites only: bytes folded into 'other' carry no port, so this adds up to less than sing-box's total, often much less.",
+      "description": "Transport split. Covers every sing-box byte recorded from this version on: traffic to sites below the client threshold is kept under site 'other', where a port is named once enough distinct clients have used it and is port 'other' until then. Hours recorded earlier only have ports for named sites; the Port coverage tile shows how much of the selected range is attributed.",
       "options": {
         "pieType": "donut",
         "legend": {
@@ -3982,7 +4046,7 @@
           "legendFormat": "port {{port}}"
         }
       ],
-      "description": "Bytes per destination port over the preceding hour (top 8), rolling. The site counters advance once per analytics bucket, so a short-window rate reads zero between steps and spikes on them. Covers traffic to named sites only: bytes folded into 'other' carry no port, so this adds up to less than sing-box's total, often much less."
+      "description": "Bytes per destination port over the preceding hour (top 8), rolling. The site counters advance once per analytics bucket, so a short-window rate reads zero between steps and spikes on them. Covers every sing-box byte recorded from this version on: traffic to sites below the client threshold is kept under site 'other', where a port is named once enough distinct clients have used it and is port 'other' until then. Hours recorded earlier only have ports for named sites; the Port coverage tile shows how much of the selected range is attributed."
     },
     {
       "id": 27,
@@ -4754,7 +4818,7 @@
       "targets": [
         {
           "refId": "A",
-          "expr": "(sum(rate(singbox_protocol_bytes_down[$__rate_interval])) or vector(0)) + (sum(rate(xray_inbound_download_bytes[$__rate_interval])) or vector(0)) + (sum(rate(wireguard_peer_transfer_tx_bytes[$__rate_interval])) or vector(0)) + (sum(rate(amneziawg_peer_transfer_tx_bytes[$__rate_interval])) or vector(0)) + (sum(rate(conduit_bytes_downloaded[$__rate_interval])) or vector(0)) + (sum(rate(tor_snowflake_proxy_traffic_inbound_bytes_total[$__rate_interval])) * 1000 or vector(0))",
+          "expr": "(sum(rate(singbox_protocol_bytes_down[$__rate_interval])) or vector(0)) + (sum(rate(xray_inbound_download_bytes[$__rate_interval])) or vector(0)) + (sum(rate(wireguard_peer_transfer_tx_bytes[$__rate_interval])) or vector(0)) + (sum(rate(amneziawg_peer_transfer_tx_bytes[$__rate_interval])) or vector(0)) + (sum(rate(conduit_bytes_downloaded[$__rate_interval])) or vector(0)) + (sum(rate(tor_snowflake_proxy_traffic_inbound_bytes_total[$__rate_interval])) * 1000 or vector(0)) + (sum(rate(trusttunnel_outbound_traffic_bytes[$__rate_interval])) or vector(0))",
           "datasource": {
             "type": "prometheus",
             "uid": "prometheus"
@@ -4763,7 +4827,7 @@
         },
         {
           "refId": "B",
-          "expr": "(sum(rate(singbox_protocol_bytes_up[$__rate_interval])) or vector(0)) + (sum(rate(xray_inbound_upload_bytes[$__rate_interval])) or vector(0)) + (sum(rate(wireguard_peer_transfer_rx_bytes[$__rate_interval])) or vector(0)) + (sum(rate(amneziawg_peer_transfer_rx_bytes[$__rate_interval])) or vector(0)) + (sum(rate(conduit_bytes_uploaded[$__rate_interval])) or vector(0)) + (sum(rate(tor_snowflake_proxy_traffic_outbound_bytes_total[$__rate_interval])) * 1000 or vector(0))",
+          "expr": "(sum(rate(singbox_protocol_bytes_up[$__rate_interval])) or vector(0)) + (sum(rate(xray_inbound_upload_bytes[$__rate_interval])) or vector(0)) + (sum(rate(wireguard_peer_transfer_rx_bytes[$__rate_interval])) or vector(0)) + (sum(rate(amneziawg_peer_transfer_rx_bytes[$__rate_interval])) or vector(0)) + (sum(rate(conduit_bytes_uploaded[$__rate_interval])) or vector(0)) + (sum(rate(tor_snowflake_proxy_traffic_outbound_bytes_total[$__rate_interval])) * 1000 or vector(0)) + (sum(rate(trusttunnel_inbound_traffic_bytes[$__rate_interval])) or vector(0))",
           "datasource": {
             "type": "prometheus",
             "uid": "prometheus"
@@ -4771,7 +4835,7 @@
           "legendFormat": "Upload"
         }
       ],
-      "description": "Throughput across every protocol and both bridges, split by direction. Download is towards the client."
+      "description": "Throughput across every protocol and both bridges, split by direction. Download is towards the client. Telegram MTProxy is absent: it reports one figure for both directions."
     }
   ]
 }

@@ -1161,7 +1161,7 @@
           "sort": "none"
         }
       },
-      "title": "Peers by Country",
+      "title": "Connected Peers by Country (selected range)",
       "type": "piechart",
       "targets": [
         {
@@ -1169,11 +1169,13 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "count by (country) (amneziawg_peer_active)",
+          "expr": "count by (country) (max_over_time(amneziawg_peer_active[$__range]) > 0)",
           "legendFormat": "{{country}}",
-          "refId": "A"
+          "refId": "A",
+          "instant": true
         }
-      ]
+      ],
+      "description": "Peers that had a live handshake at some point in the selected time range, by the country of their endpoint. A peer that has never connected has no endpoint in `awg show`, so it has no country; these panels counted every provisioned peer before, which filled them with XX (97% on a live server with 73 peers, 2 of them in use). XX now means a connected peer whose address the geoip database could not place."
     },
     {
       "datasource": {
@@ -1251,7 +1253,7 @@
           }
         ]
       },
-      "title": "Peers by Country",
+      "title": "Connected Peers by Country (selected range)",
       "type": "table",
       "targets": [
         {
@@ -1259,7 +1261,7 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "last_over_time((count by (country) (amneziawg_peer_active))[5m:])",
+          "expr": "count by (country) (max_over_time(amneziawg_peer_active[$__range]) > 0)",
           "format": "table",
           "instant": true,
           "legendFormat": "",
@@ -1293,7 +1295,8 @@
             ]
           }
         }
-      ]
+      ],
+      "description": "Peers that had a live handshake at some point in the selected time range, by the country of their endpoint. A peer that has never connected has no endpoint in `awg show`, so it has no country; these panels counted every provisioned peer before, which filled them with XX (97% on a live server with 73 peers, 2 of them in use). XX now means a connected peer whose address the geoip database could not place."
     }
   ],
   "refresh": "30s",
