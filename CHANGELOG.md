@@ -7,6 +7,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+- **sing-box 1.14.4 -> [1.14.6](https://github.com/SagerNet/sing-box/releases/tag/v1.14.6)** (all nine pins: `.env.example`, the three Compose build args, the sing-box, bootstrap and client Dockerfiles, and the two CLI fallbacks). Upstream patch train, [1.14.5](https://github.com/SagerNet/sing-box/releases/tag/v1.14.5) plus 1.14.6. Fixes that touch what MoaV runs: VLESS mux servers with concurrent streams, WebSocket frames split by concurrent control frames, WebSocket upgrade handshakes now bounded by a timeout, Hysteria2 Salamander obfuscation performance and an obfuscated connection close corrupted on retransmit, sniffed buffers leaking on routing errors, and a cache-file writer lock held after a panic. The `mixed` and HTTP inbounds now cap HTTP request headers at 1 MiB (answering 431 above that); the DNS tunnels reach the `mixed` inbound over SOCKS5 and are not affected. `sing-box check` now also rejects a route rule that names a missing outbound or a DNS rule that names a missing server; the MoaV template passes. No config change and no re-bootstrap: `moav update`, then `moav apply` rebuilds the sing-box image. The real-binary `sing-box check` / `format` CI gate re-validated against 1.14.6, no deprecation warnings.
+
 ## [2.5.1] - 2026-11-25
 
 Patch release. An update run from a session with a restrictive umask (the MoaV Deploy app) no longer crash-loops the containers that do not run as root, `moav apply` makes an update live in one unattended command, and Grafana moves to 13.3.2, an upstream security release. No breaking changes and no re-bootstrap: keys, users and certificates are untouched.
