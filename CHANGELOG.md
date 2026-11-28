@@ -7,6 +7,26 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Action required for operators
+- **Running Snowflake? Update and apply to lift a server-wide speed cap.** Until this release `SNOWFLAKE_BANDWIDTH` limited every protocol on the server, not just Snowflake (see Fixed). `moav update`, then `moav apply`, rebuilds the Snowflake image; on its first start the new container removes the old cap by itself. Nothing to edit in `.env`.
+- **`SNOWFLAKE_BANDWIDTH` now means what it says: a cap on Snowflake's own traffic.** `0` or an empty value means unlimited. A value that is not a number stops Snowflake from starting, with the reason in `moav logs snowflake`.
+
+### Security
+- **The Snowflake proxy no longer runs as root with `NET_ADMIN` on the host network.** The proxy is the part that talks to the Internet. It now runs as a dedicated unprivileged user (UID 60999) with no capabilities. A short root supervisor in the same container keeps `NET_ADMIN` (plus `SETUID` and `SETGID`, used once to drop privileges) to install and remove the bandwidth limit. `NET_ADMIN` on the host network can still change the host's firewall and routes; it now sits on a small shell script that reads validated settings, not on the process that parses traffic from strangers.
+
+### Fixed
+- **`SNOWFLAKE_BANDWIDTH` throttled the whole server.** The Snowflake container uses the host network, and its entrypoint replaced the root queueing discipline of the server's main interface with a token-bucket filter at `SNOWFLAKE_BANDWIDTH`. With the shipped default of 5, every protocol (sing-box, Xray, WireGuard, Conduit, even SSH) shared 5 Mbit/s of upload, and the cap stayed until the next reboot because nothing ever removed it. The limit is now scoped: one nftables rule marks packets sent by the Snowflake user, and one filter on the interface's `clsact` hook sends only those through a dedicated `moav-sf0` device that carries the shaper (CAKE; `htb` with `fq_codel`, then `tbf`, on kernels without `sch_cake`). The interface's own queueing discipline is never touched. The number is Snowflake's total upload on the wire, IPv4 and IPv6, both relay directions together.
+- **The limit is removed when Snowflake stops.** The supervisor deletes its nftables table, its filter and the `moav-sf0` device on `moav stop`, on a restart and when the proxy crashes. After a hard kill the leftovers only match Snowflake's own user, and the next start replaces them.
+- **Existing servers recover on their own.** On start the container deletes the old server-wide filter when it matches exactly what the old entrypoint installed (`tbf`, burst 4Kb, latency 400ms, on the root of a default-route interface), which puts the kernel default back. Any other root queueing discipline, including a `tbf` an operator set up with different values, is left alone.
+- **Snowflake does not start without its limit.** If a limit is set and cannot be installed (no `NET_ADMIN`, rootless Docker, missing `ifb`, `cls_fw` or `act_mirred` kernel module), the container exits with the reason instead of running unlimited, as it used to. `SNOWFLAKE_BANDWIDTH=0` is the way to run without one.
+- **One default for `SNOWFLAKE_BANDWIDTH`: 5.** `docker-compose.yml` and the entrypoint fell back to 50 while `.env.example` and `moav donate` said 5.
+
+### Changed
+- **`moav donate` shows "unlimited" for `SNOWFLAKE_BANDWIDTH=0`**, says the limit covers Snowflake only, and refuses a value that is not a number.
+
+### Testing
+- **`tests/snowflake-shaper-test.sh`.** With `tc`, `nft` and `ip` stubbed it checks the settings (0, empty, not a number), that the root queueing discipline is never added, replaced or deleted, the order of installation, removal on exit and on SIGTERM, fail-closed, the fallbacks and the self-heal signature. With `--live` it builds the image and measures real traffic with iperf3 in a throwaway network namespace: the Snowflake user is held to the limit while another user runs at full speed.
+
 ## [2.5.1] - 2026-11-25
 
 Patch release. An update run from a session with a restrictive umask (the MoaV Deploy app) no longer crash-loops the containers that do not run as root, `moav apply` makes an update live in one unattended command, and Grafana moves to 13.3.2, an upstream security release. No breaking changes and no re-bootstrap: keys, users and certificates are untouched.
