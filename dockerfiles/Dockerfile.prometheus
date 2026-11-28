@@ -8,7 +8,8 @@
 FROM alpine:3.24
 
 ARG PROMETHEUS_VERSION=3.16.0
-ARG TARGETARCH=amd64
+# Set by BuildKit to the build platform; no default, or an arm64 host would get amd64.
+ARG TARGETARCH
 
 RUN apk add --no-cache ca-certificates tzdata wget
 
@@ -17,16 +18,17 @@ RUN apk add --no-cache ca-certificates tzdata wget
 # The tarball is checked against the sha256 pinned in dockerfiles/checksums/
 RUN --mount=type=bind,source=dockerfiles/fetch-verified.sh,target=/pins/fetch-verified.sh \
     --mount=type=bind,source=dockerfiles/checksums/prometheus.sha256,target=/pins/prometheus.sha256 \
+    ARCH="${TARGETARCH:-$(uname -m | sed 's/x86_64/amd64/; s/aarch64/arm64/')}" && \
     sh /pins/fetch-verified.sh fetch /pins/prometheus.sha256 "${PROMETHEUS_VERSION}" \
-        "https://github.com/prometheus/prometheus/releases/download/v${PROMETHEUS_VERSION}/prometheus-${PROMETHEUS_VERSION}.linux-${TARGETARCH}.tar.gz" \
+        "https://github.com/prometheus/prometheus/releases/download/v${PROMETHEUS_VERSION}/prometheus-${PROMETHEUS_VERSION}.linux-${ARCH}.tar.gz" \
         /tmp/prometheus.tar.gz && \
     tar -xzf /tmp/prometheus.tar.gz -C /tmp && \
-    mv /tmp/prometheus-${PROMETHEUS_VERSION}.linux-${TARGETARCH}/prometheus /bin/prometheus && \
-    mv /tmp/prometheus-${PROMETHEUS_VERSION}.linux-${TARGETARCH}/promtool /bin/promtool && \
+    mv /tmp/prometheus-${PROMETHEUS_VERSION}.linux-${ARCH}/prometheus /bin/prometheus && \
+    mv /tmp/prometheus-${PROMETHEUS_VERSION}.linux-${ARCH}/promtool /bin/promtool && \
     mkdir -p /etc/prometheus /usr/share/prometheus && \
-    mv /tmp/prometheus-${PROMETHEUS_VERSION}.linux-${TARGETARCH}/prometheus.yml /etc/prometheus/ && \
-    (mv /tmp/prometheus-${PROMETHEUS_VERSION}.linux-${TARGETARCH}/console_libraries /usr/share/prometheus/ 2>/dev/null || true) && \
-    (mv /tmp/prometheus-${PROMETHEUS_VERSION}.linux-${TARGETARCH}/consoles /usr/share/prometheus/ 2>/dev/null || true) && \
+    mv /tmp/prometheus-${PROMETHEUS_VERSION}.linux-${ARCH}/prometheus.yml /etc/prometheus/ && \
+    (mv /tmp/prometheus-${PROMETHEUS_VERSION}.linux-${ARCH}/console_libraries /usr/share/prometheus/ 2>/dev/null || true) && \
+    (mv /tmp/prometheus-${PROMETHEUS_VERSION}.linux-${ARCH}/consoles /usr/share/prometheus/ 2>/dev/null || true) && \
     rm -rf /tmp/*
 
 RUN mkdir -p /prometheus && chown -R nobody:nobody /prometheus /etc/prometheus

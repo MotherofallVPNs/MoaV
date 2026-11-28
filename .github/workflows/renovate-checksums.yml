@@ -1,0 +1,127 @@
+name: Renovate checksums
+
+# A Renovate version bump has no pin for the new version yet, so
+# tests/checksums-test.sh fails on it. This job adds the pins
+# (scripts/update-checksums.sh) and commits them to the Renovate branch.
+# Pushing needs the CHECKSUMS_PUSH_TOKEN secret: a commit pushed with
+# GITHUB_TOKEN does not start CI again. Without it, or if the push is refused,
+# the job comments the commands to run instead. See docs/devdocs/CHECKSUMS.md.
+
+on:
+  pull_request:
+    branches: [dev]
+    types: [opened, synchronize, reopened]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: renovate-checksums-${{ github.head_ref }}
+  cancel-in-progress: true
+
+jobs:
+  pins:
+    name: pin checksums for a Renovate bump
+    # Same-repo Renovate branches only: a fork's PR never gets the token.
+    if: startsWith(github.head_ref, 'renovate/') && github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      issues: write
+      pull-requests: write
+    env:
+      BRANCH: ${{ github.head_ref }}
+      PR: ${{ github.event.pull_request.number }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.head_ref }}
+          persist-credentials: false
+
+      - name: Any pin missing?
+        id: check
+        run: |
+          if bash scripts/update-checksums.sh --check; then
+            echo "missing=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "missing=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Add the pins
+        id: add
+        if: steps.check.outputs.missing == 'true'
+        env:
+          # Raises the API rate limit for the cross-check against GitHub's digests.
+          GITHUB_TOKEN: ${{ github.token }}
+        run: |
+          bash scripts/update-checksums.sh 2>&1 | tee /tmp/pins.log
+          bash scripts/update-checksums.sh --check
+          git diff -U0 -- dockerfiles/checksums | grep '^+[0-9a-f]' | sed 's/^+//' > /tmp/pins.added
+          cat /tmp/pins.added
+
+      - name: Push the pins to the Renovate branch
+        id: push
+        if: steps.check.outputs.missing == 'true' && steps.add.outcome == 'success'
+        env:
+          PUSH_TOKEN: ${{ secrets.CHECKSUMS_PUSH_TOKEN }}
+        run: |
+          if [ -z "$PUSH_TOKEN" ]; then
+            echo "::warning::CHECKSUMS_PUSH_TOKEN is not set; commenting the commands instead"
+            echo "result=no-token" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          # The author Renovate ignores (gitIgnoredAuthors), so it keeps rebasing the branch.
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add dockerfiles/checksums
+          git commit -q -m "chore(deps): pin checksums for the bumped versions"
+          auth="AUTHORIZATION: basic $(printf 'x-access-token:%s' "$PUSH_TOKEN" | base64 -w0)"
+          if git -c "http.https://github.com/.extraheader=$auth" push origin "HEAD:refs/heads/$BRANCH"; then
+            echo "result=pushed" >> "$GITHUB_OUTPUT"
+          else
+            echo "::error::Push to $BRANCH refused: CHECKSUMS_PUSH_TOKEN is expired or lacks contents:write"
+            echo "result=push-refused" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Comment the commands to run by hand
+        if: always() && steps.check.outputs.missing == 'true' && steps.push.outputs.result != 'pushed'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RESULT: ${{ steps.push.outputs.result || 'pins-not-added' }}
+        run: |
+          case "$RESULT" in
+            no-token)     why="The \`CHECKSUMS_PUSH_TOKEN\` secret is not set, so the pins could not be pushed here." ;;
+            push-refused) why="Pushing the pins was refused: \`CHECKSUMS_PUSH_TOKEN\` is expired or lacks \`contents: write\`." ;;
+            *)            why="\`scripts/update-checksums.sh\` failed (a download, or a hash that differs from the digest GitHub recorded). See the job log; do not pin by hand until that is explained." ;;
+          esac
+          marker="<!-- moav-renovate-checksums -->"
+          {
+            echo "$marker"
+            echo "**Checksum pins missing for this bump.** $why"
+            echo ""
+            echo "Run on this branch, compare the new lines with the upstream release, then push:"
+            echo ""
+            echo '```bash'
+            echo "git fetch origin $BRANCH && git switch $BRANCH"
+            echo "scripts/update-checksums.sh"
+            echo "git add dockerfiles/checksums && git commit -m \"chore(deps): pin checksums for the bumped versions\" && git push"
+            echo '```'
+            if [ -s /tmp/pins.added ]; then
+              echo ""
+              echo "Pins this job computed (sha256 or commit, then version/asset or tag):"
+              echo '```'
+              cat /tmp/pins.added
+              echo '```'
+            fi
+            echo ""
+            echo "Setup: docs/devdocs/CHECKSUMS.md, \"Renovate bumps\"."
+          } > /tmp/comment.md
+          id=$(gh api "repos/$GITHUB_REPOSITORY/issues/$PR/comments" --paginate \
+                 --jq ".[] | select(.body | startswith(\"$marker\")) | .id" | tail -n1)
+          if [ -n "$id" ]; then
+            gh api -X PATCH "repos/$GITHUB_REPOSITORY/issues/comments/$id" -F body=@/tmp/comment.md >/dev/null
+          else
+            gh api "repos/$GITHUB_REPOSITORY/issues/$PR/comments" -F body=@/tmp/comment.md >/dev/null
+          fi
+          # A refused push or failed pinning is an error, a missing token is not.
+          [ "$RESULT" = "no-token" ]

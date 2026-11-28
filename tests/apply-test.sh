@@ -48,7 +48,12 @@ cat > "$WORK/bin/docker" <<DOCKER
 #!/bin/bash
 echo "\$*" >> "$WORK/docker.log"
 if [ -n "\${FAKE_FAIL:-}" ] && grep -qE -- "\$FAKE_FAIL" <<<"\$*"; then echo "stub: failing \$1 \$2" >&2; exit 1; fi
+# FAKE_MISMATCH = a regex; a matching build fails the way a pinned-checksum mismatch does.
+if [ -n "\${FAKE_MISMATCH:-}" ] && grep -qE -- "\$FAKE_MISMATCH" <<<"\$*"; then
+    echo "#9 0.5 MOAV-CHECKSUM-MISMATCH artifact=Xray-linux-64.zip version=26.11.9 pins=xray.sha256 expected=aa actual=bb" >&2; exit 1
+fi
 case "\$*" in
+  *"xhttp config --format json"*) [ -z "\${FAKE_CONFIG:-}" ] || echo "\$FAKE_CONFIG" ;;
   "image prune"*) echo "Total reclaimed space: 0B" ;;
   *"ps --services --filter status=running"*) printf '%s\n' \${FAKE_RUNNING:-} ;;
   "compose run "*) [ -z "\${FAKE_SLEEP:-}" ] || sleep "\$FAKE_SLEEP" ;;
@@ -154,6 +159,18 @@ run_apply FAKE_FAIL='^compose run --rm -T' --
 
 run_apply FAKE_FAIL=' up -d' --
 { [ "$RC" -eq 13 ] && ! logged '^image prune'; } && ok "a failed start exits 13, no cleanup" || bad "failed start: rc=$RC"
+
+# A checksum mismatch holds back one image; the rest is applied and it exits 0.
+run_apply FAKE_MISMATCH='--profile xhttp build( xray)?$' \
+    FAKE_CONFIG='{"name":"moav","services":{"xray":{"build":{}}}}' --
+if [ "$RC" -eq 0 ] && grep -q '^\[moav-apply\] blocked=xray reason=checksum-mismatch$' <<<"$OUT" \
+   && logged '^compose --profile telegram build' && logged ' up -d --remove-orphans' \
+   && grep -q '"blocked": \["xray"\]' <<<"$(status --json)"; then
+    ok "a checksum mismatch holds back that image only: the rest builds and starts, exit 0, blocked=xray"
+else
+    bad "checksum mismatch: rc=$RC $(grep -E 'blocked|exit=' <<<"$OUT" | tr '\n' ' ')"
+fi
+rm -f "$APP/.moav_build.blocked"
 
 mv "$APP/.env" "$APP/.env.off"; run_apply --
 { [ "$RC" -eq 2 ] && ! logged ' build'; } && ok "no .env: preflight exits 2, nothing built" || bad "no .env: rc=$RC"
@@ -281,6 +298,8 @@ chain "$BASE" MOAV_UPDATE_APPLY=1
 # --- static -------------------------------------------------------------------
 grep -qE '^\.moav_apply\.\*$' "$ROOT/.gitignore" && ok ".gitignore covers the apply state files" \
     || bad ".gitignore does not cover .moav_apply.*"
+grep -qE '^\.moav_build\.blocked$' "$ROOT/.gitignore" && ok ".gitignore covers the checksum-blocked list" \
+    || bad ".gitignore does not cover .moav_build.blocked"
 body=$(sed -n '/^cmd_apply()/,/^}/p' "$ROOT/lib/apply.sh")
 miss=""
 for fn in cmd_build cmd_bootstrap cmd_regenerate_users cmd_start prune_dangling_images; do

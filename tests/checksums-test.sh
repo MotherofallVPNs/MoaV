@@ -1,6 +1,7 @@
 #!/bin/bash
 # Every artifact a Dockerfile downloads is checked against a pinned sha256 (or a
 # pinned commit for a git tag), and the pins cover the versions in .env.example.
+# A mismatch blocks one image; a version with no pin warns and still builds.
 # Static + offline: the helper is exercised on file:// URLs and a scratch repo.
 set -uo pipefail
 
@@ -26,10 +27,10 @@ malformed="$(grep -HnvE '^(#.*|[0-9a-f]{64}  [^ ]+)$' "$SUMS"/*.sha256; grep -Hn
 [ -z "$malformed" ] && ok "pin files are well-formed" || { bad "malformed pin lines:"; sed 's/^/        /' <<<"$malformed"; }
 
 # --- 3. no Dockerfile downloads around the helper -----------------------------
-# Slipstream and MasterDNS carry their own inline SHA256 check; the client
-# HEALTHCHECK curl is a probe, not a download.
+# Slipstream (server, and its client stage's SHA256SUMS) carries its own inline
+# check; the client HEALTHCHECK curl is a probe, not a download.
 raw="$(grep -nE '(curl|wget) +["-]|^ADD +https?:' "$ROOT"/dockerfiles/Dockerfile.* \
-        | grep -vE 'Dockerfile\.(slipstream|masterdns):|slipstream|SHA256SUMS|CMD curl' || true)"
+        | grep -vE 'Dockerfile\.slipstream:|slipstream|Dockerfile\.client:.*/SHA256SUMS"|CMD curl' || true)"
 [ -z "$raw" ] && ok "no unverified curl/wget/ADD download in dockerfiles/" \
     || { bad "downloads that skip fetch-verified.sh:"; sed 's/^/        /' <<<"$raw"; }
 
@@ -65,14 +66,22 @@ rc="$(run fetch "$work/sums" 1.0 "$url" "$work/dest")"
     && ok "matching sha256: exit 0, file kept" || bad "matching sha256: exit $rc ($(tr '\n' ' ' < "$work/out"))"
 
 rm -f "$work/dest"
+rm -f "$work/dest"
 rc="$(run fetch "$work/sums" 2.0 "$url" "$work/dest")"
-[ "$rc" = 1 ] && [ ! -e "$work/dest" ] && grep -q 'SHA256 mismatch' "$work/out" \
-    && ok "sha256 mismatch: exit 1, file removed" || bad "sha256 mismatch: exit $rc, dest $([ -e "$work/dest" ] && echo kept || echo removed)"
+[ "$rc" = 1 ] && [ ! -e "$work/dest" ] \
+    && grep -q "^MOAV-CHECKSUM-MISMATCH artifact=tool.tar.gz version=2.0 pins=sums expected=$wrong actual=$good$" "$work/out" \
+    && grep -q 'fix:' "$work/out" && grep -q 'downloading once more' "$work/out" \
+    && ok "sha256 mismatch: retried once, exit 1, file removed, greppable line with the fix" \
+    || bad "sha256 mismatch: exit $rc, dest $([ -e "$work/dest" ] && echo kept || echo removed) ($(tr '\n' ' ' < "$work/out"))"
 
 rc="$(run fetch "$work/sums" 3.0 "$url" "$work/dest")"
-[ "$rc" = 1 ] && [ ! -e "$work/dest" ] && grep -q 'No pinned SHA256 for 3.0/tool.tar.gz' "$work/out" \
-    && ok "version without a pin: exit 1, nothing downloaded" || bad "version without a pin: exit $rc"
+[ "$rc" = 0 ] && cmp -s "$work/dest" "$work/tool.tar.gz" \
+    && grep -q "^MOAV-CHECKSUM-UNPINNED artifact=tool.tar.gz version=3.0 pins=sums actual=$good$" "$work/out" \
+    && grep -q 'build continues' "$work/out" \
+    && ok "version without a pin: warns loudly, exit 0, file kept (never fails a build)" \
+    || bad "version without a pin: exit $rc ($(tr '\n' ' ' < "$work/out"))"
 
+rm -f "$work/dest"
 rc="$(run fetch "$work/sums" 1.0 "file://$work/absent/tool.tar.gz" "$work/dest")"
 [ "$rc" = 4 ] && [ ! -e "$work/dest" ] \
     && ok "download failure: exit 4 (distinct from a failed check)" || bad "download failure: exit $rc"
@@ -86,9 +95,11 @@ printf '%s  v1\n%s  v2\n' "$head" "$(printf '%040d' 0)" > "$work/commits"
 rc="$(run commit "$work/commits" v1 "$repo")"
 [ "$rc" = 0 ] && ok "tag at the pinned commit: exit 0" || bad "tag at the pinned commit: exit $rc"
 rc="$(run commit "$work/commits" v2 "$repo")"
-[ "$rc" = 1 ] && grep -q 'Commit mismatch' "$work/out" && ok "tag moved off the pinned commit: exit 1" || bad "moved tag: exit $rc"
+[ "$rc" = 1 ] && grep -q '^MOAV-CHECKSUM-MISMATCH .*expected=0\{40\} actual='"$head" "$work/out" \
+    && ok "tag moved off the pinned commit: exit 1" || bad "moved tag: exit $rc"
 rc="$(run commit "$work/commits" v3 "$repo")"
-[ "$rc" = 1 ] && grep -q 'No pinned commit for v3' "$work/out" && ok "tag without a pin: exit 1" || bad "tag without a pin: exit $rc"
+[ "$rc" = 0 ] && grep -q "^MOAV-CHECKSUM-UNPINNED .*actual=$head" "$work/out" \
+    && ok "tag without a pin: warns, exit 0" || bad "tag without a pin: exit $rc"
 
 echo ""
 if [ "$fail" -gt 0 ]; then echo "FAILED ($fail failed, $pass passed)"; exit 1; fi

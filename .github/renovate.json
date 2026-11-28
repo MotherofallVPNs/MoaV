@@ -26,6 +26,7 @@
   "prHourlyLimit": 2,
   "automerge": false,
   "rebaseWhen": "conflicted",
+  "gitIgnoredAuthors": ["41898282+github-actions[bot]@users.noreply.github.com"],
   "labels": [
     "dependencies"
   ],

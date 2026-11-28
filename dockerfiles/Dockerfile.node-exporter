@@ -8,7 +8,8 @@
 FROM alpine:3.24
 
 ARG NODE_EXPORTER_VERSION=1.13.1
-ARG TARGETARCH=amd64
+# Set by BuildKit to the build platform; no default, or an arm64 host would get amd64.
+ARG TARGETARCH
 
 RUN apk add --no-cache ca-certificates tzdata wget
 
@@ -16,11 +17,12 @@ RUN apk add --no-cache ca-certificates tzdata wget
 # The tarball is checked against the sha256 pinned in dockerfiles/checksums/
 RUN --mount=type=bind,source=dockerfiles/fetch-verified.sh,target=/pins/fetch-verified.sh \
     --mount=type=bind,source=dockerfiles/checksums/node-exporter.sha256,target=/pins/node-exporter.sha256 \
+    ARCH="${TARGETARCH:-$(uname -m | sed 's/x86_64/amd64/; s/aarch64/arm64/')}" && \
     sh /pins/fetch-verified.sh fetch /pins/node-exporter.sha256 "${NODE_EXPORTER_VERSION}" \
-        "https://github.com/prometheus/node_exporter/releases/download/v${NODE_EXPORTER_VERSION}/node_exporter-${NODE_EXPORTER_VERSION}.linux-${TARGETARCH}.tar.gz" \
+        "https://github.com/prometheus/node_exporter/releases/download/v${NODE_EXPORTER_VERSION}/node_exporter-${NODE_EXPORTER_VERSION}.linux-${ARCH}.tar.gz" \
         /tmp/node_exporter.tar.gz && \
     tar -xzf /tmp/node_exporter.tar.gz -C /tmp && \
-    mv /tmp/node_exporter-${NODE_EXPORTER_VERSION}.linux-${TARGETARCH}/node_exporter /bin/node_exporter && \
+    mv /tmp/node_exporter-${NODE_EXPORTER_VERSION}.linux-${ARCH}/node_exporter /bin/node_exporter && \
     chmod +x /bin/node_exporter && \
     rm -rf /tmp/*
 
