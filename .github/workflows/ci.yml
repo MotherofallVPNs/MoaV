@@ -172,6 +172,8 @@ jobs:
         run: bash tests/dashboard-promql-test.sh
       - name: dashboard byte units, counters and totals
         run: bash tests/dashboard-units-test.sh
+      - name: dashboard stacked-over-time breakdowns, compact Conduit page
+        run: bash tests/dashboard-stacked-test.sh
       - name: admin TLS enforcement
         run: bash tests/admin-tls-test.sh
       - name: admin IP whitelist (CIDR) unit test

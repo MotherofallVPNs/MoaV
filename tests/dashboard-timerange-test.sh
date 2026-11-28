@@ -23,6 +23,8 @@ import json, os, re, sys
 # Panels that must move with the picker, and the counter each one reads.
 RANGE_SCOPED = {
     ("singbox.json",   "Connections by Country"),
+    ("singbox.json",   "Connections by Country over Time"),
+    ("xray.json",      "Connections by Country over Time"),
     ("singbox.json",   "Users by Country"),
     ("singbox.json",   "Site Usage"),
 }

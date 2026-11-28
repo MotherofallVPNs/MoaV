@@ -275,6 +275,86 @@ else
     printf '%s\n' "$res" | sed 's/^/        /' | cut -c1-600
 fi
 
+# --- scenario 3: stacked-over-time charts keep every event ----------------------
+# Top 10 plus Other, per interval. Thirteen users (or countries) count at 1..13 a
+# minute, so three fold into Other. Three traps: the busiest restarts with its
+# exporter, one has a 16-minute scrape gap across an interval boundary, and
+# one is first seen inside the range and never moves again.
+python3 - "$DASHDIR" "$work/stacked.yml" <<'PY' || { bad "could not build the stacked scenario"; echo "FAILED"; exit 1; }
+import json, os, sys
+D = sys.argv[1]
+def expr(fn, title):
+    d = json.load(open(os.path.join(D, fn)))
+    e = next(t["expr"] for p in d["panels"] if p.get("title") == title for t in p["targets"])
+    return (e.replace("$__range", "60m").replace("$__interval", "10m")
+             .replace("$client_state", "conduit_region_connected_clients"))
+bars = lambda e: "sum_over_time((%s)[60m:10m])" % e           # what the legend's Total adds up
+
+N = 121
+S = {}
+COUNTS = (("singbox.json", "Connections by User", "singbox_user_connections", "user"),
+          ("singbox.json", "Connections by Country over Time", "singbox_connections_by_country", "country"),
+          ("xray.json", "Connections by User", "xray_user_connections", "user"),
+          ("xray.json", "Connections by Country over Time", "xray_connections_by_country", "country"))
+for _, _, metric, label in COUNTS:
+    for i in range(1, 14):
+        v = [i * t for t in range(N)]
+        if i == 13:        # exporter restart: gone at t90, back from zero at t92
+            v = [13 * t for t in range(90)] + ["stale", "_"] + [13 * (t - 91) for t in range(92, N)]
+        if i == 12:        # scrapes fail t91..t106; the counter keeps counting
+            v = [("_" if 91 <= t <= 106 else 12 * t) for t in range(N)]
+        S['%s{%s="k%02d"}' % (metric, label, i)] = v
+    S['%s{%s="new"}' % (metric, label)] = ["_"] * 95 + [7] * (N - 95)
+# bytes: user i moves 100*i up and 1000*i down a minute; twelve users, two fold
+for i in range(1, 13):
+    S['xray_user_upload_bytes{user="b%02d"}' % i] = [100 * i * t for t in range(N)]
+    S['xray_user_download_bytes{user="b%02d"}' % i] = [1000 * i * t for t in range(N)]
+# a gauge: region i holds i clients; two idle regions must not take a slot
+for i in range(0, 13):
+    S['conduit_region_connected_clients{region="r%02d"}' % i] = [i] * N
+S['conduit_region_connected_clients{region="idle"}'] = [0] * N
+
+y = json.dumps
+out = ["rule_files: [rules.yml]", "evaluation_interval: 1m", "fuzzy_compare: true", "tests:", "  - interval: 1m",
+       "    input_series:"]
+for name, vals in S.items():
+    out += ["      - series: %s" % y(name), "        values: %s" % y(" ".join(str(v) for v in vals))]
+out.append("    promql_expr_test:")
+def case(e, want, at="120m"):
+    out.extend(["      - expr: %s" % y(e), "        eval_time: %s" % at, "        exp_samples:"])
+    for labels, val in want:
+        out.extend(["          - labels: %s" % y(labels), "            value: %r" % val])
+
+for fn, title, metric, label in COUNTS:
+    one = lambda k, v: ('{%s="%s"}' % (label, k), v)
+    e = expr(fn, title)
+    # k13 loses the interval its exporter restarted in (130 of 754), nothing else.
+    # k12's gap moves its count to the next bar: 240 there, 720 in all, no spike.
+    want = [one("k%02d" % i, 60 * i) for i in range(4, 13)] + [one("k13", 637)]
+    # Other is k01..k03 plus the newcomer's 7: folded, never dropped.
+    case(bars(e), want + [one("Other", 60 * (1 + 2 + 3) + 7)])
+    case("sum(%s)" % bars(e), [("{}", 60 * sum(range(1, 13)) + 637 + 7)])
+    # the bar after the gap carries both intervals; the cumulative 1320 would be the bug
+    case('(%s) and on (%s) label_replace(vector(1), "%s", "k12", "", "")' % (e, label, label),
+         [one("k12", 240)], at="110m")
+e = expr("xray.json", "Traffic by User")
+case(bars(e), [('{user="b%02d"}' % i, 66000.0 * i) for i in range(3, 13)] + [('{user="Other"}', 66000.0 * 3)])
+e = expr("conduit.json", "Top Regions by ${client_state:text}")
+case(e, [('{region="r%02d"}' % i, i) for i in range(3, 13)] + [('{region="Other"}', 3)])
+open(sys.argv[2], "w").write("\n".join(out) + "\n")
+PY
+
+res="$( cd "$work" && "$promtool" test rules stacked.yml 2>&1 )"; rc=$?
+if [ "$rc" -eq 0 ]; then
+    ok "per-interval bars add up to every connection: Top 10 named, the rest folded into Other"
+    ok "a series first seen inside the range is counted, and lands in Other rather than vanishing"
+    ok "an exporter restart costs one interval; a scrape gap moves the count and does not spike"
+    ok "Traffic by User and Conduit's region chart fold the same way and keep the total"
+else
+    bad "a stacked-over-time chart returns the wrong numbers:"
+    printf '%s\n' "$res" | sed 's/^/        /' | cut -c1-600
+fi
+
 echo ""
 echo "  passed: $pass   failed: $fail"
 [ "$fail" -eq 0 ] || exit 1
