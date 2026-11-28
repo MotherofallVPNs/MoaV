@@ -136,11 +136,12 @@ def parse_transfer(transfer_str: str) -> tuple:
 
 
 def extract_ip_from_endpoint(endpoint: str) -> str:
-    """Extract IP from endpoint string (IP:port format)."""
+    """Extract the IP from an endpoint: 1.2.3.4:51820 or [2001:db8::1%eth0]:51820."""
     if not endpoint:
         return ""
-    parts = endpoint.rsplit(':', 1)
-    return parts[0] if parts else ""
+    host = endpoint.rsplit(':', 1)[0]
+    # IPv6 endpoints are printed bracketed; left as is, every lookup missed (XX).
+    return host.strip('[]').split('%', 1)[0]
 
 
 def collect_metrics():
