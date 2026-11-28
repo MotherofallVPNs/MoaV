@@ -203,7 +203,7 @@
               }
             ]
           },
-          "unit": "bytes"
+          "unit": "decbytes"
         },
         "overrides": []
       },
@@ -216,7 +216,7 @@
       "id": 2,
       "options": {
         "colorMode": "value",
-        "graphMode": "area",
+        "graphMode": "none",
         "justifyMode": "auto",
         "orientation": "auto",
         "reduceOptions": {
@@ -235,12 +235,14 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "sum(singbox_protocol_bytes_up)",
-          "refId": "A"
+          "expr": "sum(increase(singbox_protocol_bytes_up[$__range]))",
+          "refId": "A",
+          "instant": true
         }
       ],
-      "title": "Upload Total",
-      "type": "stat"
+      "title": "Uploaded (range)",
+      "type": "stat",
+      "description": "Bytes sent by clients through every sing-box inbound in the selected time range. Payload as sing-box counts it, without TLS or QUIC framing. A restart inside the range is summed across, not dropped."
     },
     {
       "datasource": {
@@ -262,7 +264,7 @@
               }
             ]
           },
-          "unit": "bytes"
+          "unit": "decbytes"
         },
         "overrides": []
       },
@@ -275,7 +277,7 @@
       "id": 3,
       "options": {
         "colorMode": "value",
-        "graphMode": "area",
+        "graphMode": "none",
         "justifyMode": "auto",
         "orientation": "auto",
         "reduceOptions": {
@@ -294,12 +296,14 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "sum(singbox_protocol_bytes_down)",
-          "refId": "A"
+          "expr": "sum(increase(singbox_protocol_bytes_down[$__range]))",
+          "refId": "A",
+          "instant": true
         }
       ],
-      "title": "Download Total",
-      "type": "stat"
+      "title": "Downloaded (range)",
+      "type": "stat",
+      "description": "Bytes sent to clients through every sing-box inbound in the selected time range. Payload as sing-box counts it, without TLS or QUIC framing. A restart inside the range is summed across, not dropped."
     },
     {
       "datasource": {
@@ -509,7 +513,7 @@
               }
             ]
           },
-          "unit": "binBps"
+          "unit": "Bps"
         },
         "overrides": [
           {
@@ -610,7 +614,128 @@
           },
           "mappings": []
         },
-        "overrides": []
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "vless/vless-reality-in"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#FF9830"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "hysteria2/hysteria2-in"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#73BF69"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "trojan/trojan-tls-in"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#5794F2"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "shadowsocks/shadowsocks-in"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#F2CC0C"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "vless/vless-ws-in"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#B877D9"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "anytls/anytls-in"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#FF7383"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "snell/snell-in"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#8AB8FF"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "mixed/mixed-in"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#6ED0E0"
+                }
+              }
+            ]
+          }
+        ]
       },
       "gridPos": {
         "h": 8,
@@ -653,13 +778,15 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "singbox_protocol_connections",
+          "expr": "round(sum by (protocol) (increase(singbox_protocol_connections[$__range]))) > 0",
           "legendFormat": "{{protocol}}",
-          "refId": "A"
+          "refId": "A",
+          "instant": true
         }
       ],
       "title": "Connections by Protocol",
-      "type": "piechart"
+      "type": "piechart",
+      "description": "Connections opened in the selected time range, by inbound. A restart inside the range is summed across, not dropped."
     },
     {
       "datasource": {
@@ -841,7 +968,8 @@
           }
         }
       ],
-      "type": "table"
+      "type": "table",
+      "description": "Connections per user since the exporter last started. Not scoped to the time picker."
     },
     {
       "datasource": {
@@ -859,114 +987,16 @@
             "axisLabel": "",
             "axisPlacement": "auto",
             "barAlignment": 0,
-            "drawStyle": "line",
-            "fillOpacity": 20,
-            "gradientMode": "opacity",
-            "hideFrom": {
-              "legend": false,
-              "tooltip": false,
-              "viz": false
-            },
-            "lineInterpolation": "smooth",
-            "lineWidth": 2,
-            "pointSize": 5,
-            "scaleDistribution": {
-              "type": "linear"
-            },
-            "showPoints": "never",
-            "spanNulls": true,
-            "stacking": {
-              "group": "A",
-              "mode": "none"
-            },
-            "thresholdsStyle": {
-              "mode": "off"
-            }
-          },
-          "mappings": [],
-          "thresholds": {
-            "mode": "absolute",
-            "steps": [
-              {
-                "color": "green",
-                "value": null
-              }
-            ]
-          },
-          "unit": "bytes"
-        },
-        "overrides": []
-      },
-      "gridPos": {
-        "h": 8,
-        "w": 8,
-        "x": 16,
-        "y": 12
-      },
-      "id": 7,
-      "options": {
-        "legend": {
-          "calcs": [
-            "lastNotNull"
-          ],
-          "displayMode": "table",
-          "placement": "right",
-          "showLegend": true
-        },
-        "tooltip": {
-          "mode": "multi",
-          "sort": "desc"
-        }
-      },
-      "pluginVersion": "10.4.1",
-      "targets": [
-        {
-          "datasource": {
-            "type": "prometheus",
-            "uid": "prometheus"
-          },
-          "expr": "sum(singbox_protocol_bytes_up)",
-          "legendFormat": "Upload Total",
-          "refId": "A"
-        },
-        {
-          "datasource": {
-            "type": "prometheus",
-            "uid": "prometheus"
-          },
-          "expr": "sum(singbox_protocol_bytes_down)",
-          "legendFormat": "Download Total",
-          "refId": "B"
-        }
-      ],
-      "title": "Cumulative Traffic",
-      "type": "timeseries"
-    },
-    {
-      "datasource": {
-        "type": "prometheus",
-        "uid": "prometheus"
-      },
-      "fieldConfig": {
-        "defaults": {
-          "color": {
-            "mode": "palette-classic-by-name"
-          },
-          "custom": {
-            "axisCenteredZero": false,
-            "axisColorMode": "text",
-            "axisLabel": "",
-            "axisPlacement": "auto",
-            "barAlignment": 0,
             "drawStyle": "bars",
-            "fillOpacity": 80,
+            "fillOpacity": 70,
             "gradientMode": "none",
             "hideFrom": {
               "legend": false,
               "tooltip": false,
               "viz": false
             },
-            "lineWidth": 1,
+            "lineInterpolation": "smooth",
+            "lineWidth": 0,
             "pointSize": 5,
             "scaleDistribution": {
               "type": "linear"
@@ -990,21 +1020,22 @@
                 "value": null
               }
             ]
-          }
+          },
+          "unit": "decbytes"
         },
         "overrides": []
       },
       "gridPos": {
         "h": 8,
-        "w": 12,
-        "x": 0,
-        "y": 20
+        "w": 8,
+        "x": 16,
+        "y": 12
       },
-      "id": 120,
+      "id": 7,
       "options": {
         "legend": {
           "calcs": [
-            "lastNotNull"
+            "sum"
           ],
           "displayMode": "table",
           "placement": "right",
@@ -1022,77 +1053,351 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "singbox_user_connections",
-          "legendFormat": "{{user}}",
+          "expr": "sum(increase(singbox_protocol_bytes_up[$__interval]))",
+          "legendFormat": "Upload",
           "refId": "A"
+        },
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "sum(increase(singbox_protocol_bytes_down[$__interval]))",
+          "legendFormat": "Download",
+          "refId": "B"
         }
       ],
-      "title": "Connections by User",
-      "type": "timeseries"
+      "title": "Traffic Volume (per interval)",
+      "type": "timeseries",
+      "description": "Bytes moved in each interval, by direction. The legend totals the selected time range. This replaces a running total that counted from the exporter's last restart, ignored the time picker and fell to zero on restart.",
+      "interval": "2m"
     },
     {
+      "id": 120,
+      "type": "timeseries",
+      "title": "Connections by User",
+      "description": "Connections opened in each interval, by user. The 10 busiest users of the selected range are drawn; Other is everyone else added together, so the bars still add up to every connection. The legend totals the selected range. Counts connections, not time online: one user's app reconnecting counts each time. The interval follows the time range, about 5 minutes on a 6-hour view. An exporter restart costs at most one interval. This replaces a running total that only ever climbed and ignored the time picker.",
       "datasource": {
         "type": "prometheus",
         "uid": "prometheus"
       },
+      "gridPos": {
+        "h": 9,
+        "w": 12,
+        "x": 0,
+        "y": 20
+      },
       "fieldConfig": {
         "defaults": {
+          "unit": "none",
+          "min": 0,
+          "custom": {
+            "fillOpacity": 80,
+            "showPoints": "never",
+            "lineWidth": 0,
+            "stacking": {
+              "mode": "normal",
+              "group": "A"
+            },
+            "drawStyle": "bars",
+            "axisLabel": "connections per interval"
+          },
           "color": {
             "mode": "palette-classic-by-name"
           },
-          "custom": {
-            "lineWidth": 2,
-            "fillOpacity": 10,
-            "spanNulls": false
-          },
-          "unit": "Bps"
+          "decimals": 0
         },
-        "overrides": []
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Other"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#9aa0a6"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byValue",
+              "options": {
+                "reducer": "allIsZero",
+                "op": "gte",
+                "value": 0
+              }
+            },
+            "properties": [
+              {
+                "id": "custom.hideFrom",
+                "value": {
+                  "legend": true,
+                  "tooltip": true,
+                  "viz": true
+                }
+              }
+            ]
+          }
+        ]
       },
-      "gridPos": {
-        "h": 8,
-        "w": 12,
-        "x": 12,
-        "y": 20
-      },
-      "id": 121,
-      "title": "Traffic by Protocol",
-      "type": "timeseries",
       "options": {
         "legend": {
           "displayMode": "table",
-          "placement": "bottom",
+          "placement": "right",
+          "showLegend": true,
           "calcs": [
-            "mean",
-            "max",
-            "lastNotNull"
-          ]
+            "sum"
+          ],
+          "sortBy": "Total",
+          "sortDesc": true
         },
         "tooltip": {
           "mode": "multi",
-          "sort": "desc"
+          "sort": "desc",
+          "hideZeros": true
         }
       },
       "targets": [
         {
+          "expr": "(sum by (user) ((singbox_user_connections - last_over_time(singbox_user_connections[1h] offset $__interval) >= 0) or singbox_user_connections) and on (user) topk(10, sum by (user) (increase(singbox_user_connections[$__range:$__interval] @ end())) > 0)) or label_replace(sum(sum by (user) ((singbox_user_connections - last_over_time(singbox_user_connections[1h] offset $__interval) >= 0) or singbox_user_connections) unless on (user) topk(10, sum by (user) (increase(singbox_user_connections[$__range:$__interval] @ end())) > 0)), \"user\", \"Other\", \"\", \"\")",
+          "legendFormat": "{{user}}",
+          "refId": "A",
           "datasource": {
             "type": "prometheus",
             "uid": "prometheus"
-          },
-          "expr": "rate(singbox_protocol_bytes_up[5m])",
-          "legendFormat": "{{protocol}} \u2191",
-          "refId": "A"
-        },
-        {
-          "datasource": {
-            "type": "prometheus",
-            "uid": "prometheus"
-          },
-          "expr": "rate(singbox_protocol_bytes_down[5m])",
-          "legendFormat": "{{protocol}} \u2193",
-          "refId": "B"
+          }
         }
-      ]
+      ],
+      "interval": "1m",
+      "maxDataPoints": 80
+    },
+    {
+      "id": 121,
+      "type": "timeseries",
+      "title": "Traffic by Protocol",
+      "description": "Bytes moved in each interval, by inbound, upload and download together. The legend totals the selected range, so it adds up to the Uploaded and Downloaded tiles. Inbounds with nothing in the range are hidden. The interval follows the time range, about 5 minutes on a 6-hour view. A sing-box restart inside the range is summed across.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "gridPos": {
+        "h": 9,
+        "w": 12,
+        "x": 12,
+        "y": 20
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "decbytes",
+          "min": 0,
+          "custom": {
+            "fillOpacity": 80,
+            "showPoints": "never",
+            "lineWidth": 0,
+            "stacking": {
+              "mode": "normal",
+              "group": "A"
+            },
+            "drawStyle": "bars",
+            "axisLabel": "bytes per interval"
+          },
+          "color": {
+            "mode": "palette-classic-by-name"
+          }
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "vless/vless-reality-in"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#FF9830"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "hysteria2/hysteria2-in"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#73BF69"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "trojan/trojan-tls-in"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#5794F2"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "shadowsocks/shadowsocks-in"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#F2CC0C"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "vless/vless-ws-in"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#B877D9"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "anytls/anytls-in"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#FF7383"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "snell/snell-in"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#8AB8FF"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "mixed/mixed-in"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#6ED0E0"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Other"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#9aa0a6"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byValue",
+              "options": {
+                "reducer": "allIsZero",
+                "op": "gte",
+                "value": 0
+              }
+            },
+            "properties": [
+              {
+                "id": "custom.hideFrom",
+                "value": {
+                  "legend": true,
+                  "tooltip": true,
+                  "viz": true
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "options": {
+        "legend": {
+          "displayMode": "table",
+          "placement": "right",
+          "showLegend": true,
+          "calcs": [
+            "sum"
+          ],
+          "sortBy": "Total",
+          "sortDesc": true
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc",
+          "hideZeros": true
+        }
+      },
+      "targets": [
+        {
+          "expr": "(sum by (protocol) (increase(singbox_protocol_bytes_up[$__interval])) + sum by (protocol) (increase(singbox_protocol_bytes_down[$__interval])))",
+          "legendFormat": "{{protocol}}",
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          }
+        }
+      ],
+      "interval": "2m",
+      "maxDataPoints": 80
     },
     {
       "collapsed": false,
@@ -2138,6 +2443,545 @@
       "description": "Peak simultaneous users in the selected time range, by the country of the client IP. Counts people, not connections, so it will not track the pie beside it."
     },
     {
+      "id": 113,
+      "type": "timeseries",
+      "title": "Connections by Country over Time",
+      "description": "Connections opened in each interval, by the country of the client IP. The 10 busiest countries of the selected range are drawn; Other is everyone else added together, so the bars still add up to every connection. The pie above has the same connections as one total. Counts connections, not people: a chatty client outweighs a quiet one. The interval follows the time range, about 5 minutes on a 6-hour view. An exporter restart costs at most one interval.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "gridPos": {
+        "h": 9,
+        "w": 24,
+        "x": 0,
+        "y": 40
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "none",
+          "min": 0,
+          "custom": {
+            "fillOpacity": 80,
+            "showPoints": "never",
+            "lineWidth": 0,
+            "stacking": {
+              "mode": "normal",
+              "group": "A"
+            },
+            "drawStyle": "bars",
+            "axisLabel": "connections per interval"
+          },
+          "color": {
+            "mode": "palette-classic-by-name"
+          },
+          "decimals": 0
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "IR"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#e6194B"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "RU"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#3cb44b"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "US"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#4363d8"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "DE"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#f58231"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "GB"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#911eb4"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "FR"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#42d4f4"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "NL"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#f032e6"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "CA"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#bfef45"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "IN"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#fabed4"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "TR"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#469990"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "CN"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#dcbeff"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "SE"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#9A6324"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "FI"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#800000"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "PL"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#aaffc3"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "UA"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#808000"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "IT"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#ffd8b1"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "ES"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#000075"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "JP"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#a9a9a9"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "SG"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#ffe119"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "HK"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#e6beff"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "AE"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#66c2a5"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "AZ"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#fc8d62"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "KZ"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#8da0cb"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "TW"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#e78ac3"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "unknown"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#5a5a5a"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "??"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#5a5a5a"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "XX"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#5a5a5a"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "other"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#9aa0a6"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Unknown"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#5a5a5a"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Other"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#9aa0a6"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byValue",
+              "options": {
+                "reducer": "allIsZero",
+                "op": "gte",
+                "value": 0
+              }
+            },
+            "properties": [
+              {
+                "id": "custom.hideFrom",
+                "value": {
+                  "legend": true,
+                  "tooltip": true,
+                  "viz": true
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "options": {
+        "legend": {
+          "displayMode": "table",
+          "placement": "right",
+          "showLegend": true,
+          "calcs": [
+            "sum"
+          ],
+          "sortBy": "Total",
+          "sortDesc": true
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc",
+          "hideZeros": true
+        }
+      },
+      "targets": [
+        {
+          "expr": "(sum by (country) ((singbox_connections_by_country - last_over_time(singbox_connections_by_country[1h] offset $__interval) >= 0) or singbox_connections_by_country) and on (country) topk(10, sum by (country) (increase(singbox_connections_by_country[$__range:$__interval] @ end())) > 0)) or label_replace(sum(sum by (country) ((singbox_connections_by_country - last_over_time(singbox_connections_by_country[1h] offset $__interval) >= 0) or singbox_connections_by_country) unless on (country) topk(10, sum by (country) (increase(singbox_connections_by_country[$__range:$__interval] @ end())) > 0)), \"country\", \"Other\", \"\", \"\")",
+          "legendFormat": "{{country}}",
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          }
+        }
+      ],
+      "interval": "1m",
+      "maxDataPoints": 80
+    },
+    {
       "id": 122,
       "type": "row",
       "collapsed": true,
@@ -2146,7 +2990,7 @@
         "h": 1,
         "w": 24,
         "x": 0,
-        "y": 40
+        "y": 49
       },
       "panels": [
         {
@@ -2162,11 +3006,11 @@
             "h": 11,
             "w": 8,
             "x": 0,
-            "y": 41
+            "y": 50
           },
           "fieldConfig": {
             "defaults": {
-              "unit": "bytes",
+              "unit": "decbytes",
               "color": {
                 "mode": "palette-classic"
               }
@@ -2221,7 +3065,7 @@
             "h": 11,
             "w": 16,
             "x": 8,
-            "y": 41
+            "y": 50
           },
           "targets": [
             {
@@ -2336,7 +3180,7 @@
                 "properties": [
                   {
                     "id": "unit",
-                    "value": "bytes"
+                    "value": "decbytes"
                   },
                   {
                     "id": "custom.cellOptions",
@@ -2355,7 +3199,7 @@
                 "properties": [
                   {
                     "id": "unit",
-                    "value": "bytes"
+                    "value": "decbytes"
                   },
                   {
                     "id": "custom.cellOptions",
@@ -2428,11 +3272,11 @@
             "h": 8,
             "w": 24,
             "x": 0,
-            "y": 52
+            "y": 61
           },
           "fieldConfig": {
             "defaults": {
-              "unit": "bytes",
+              "unit": "decbytes",
               "min": 0,
               "custom": {
                 "fillOpacity": 25,
@@ -2484,11 +3328,11 @@
             "h": 8,
             "w": 24,
             "x": 0,
-            "y": 60
+            "y": 69
           },
           "fieldConfig": {
             "defaults": {
-              "unit": "bytes",
+              "unit": "decbytes",
               "color": {
                 "mode": "palette-classic"
               }
@@ -2961,7 +3805,7 @@
             "h": 4,
             "w": 24,
             "x": 0,
-            "y": 68
+            "y": 77
           },
           "fieldConfig": {
             "defaults": {

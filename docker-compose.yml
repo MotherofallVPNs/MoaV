@@ -700,6 +700,8 @@ services:
     ports:
       - "${PORT_TRUSTTUNNEL:-4443}:4443/tcp"   # HTTP/2
       - "${PORT_TRUSTTUNNEL:-4443}:4443/udp"   # HTTP/3 (QUIC)
+    expose:
+      - "1987"   # Prometheus metrics (aggregate), moav_net only
     volumes:
       - ./configs/trusttunnel:/etc/trusttunnel:ro
       - moav_certs:/certs:ro

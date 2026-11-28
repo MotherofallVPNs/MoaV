@@ -122,6 +122,63 @@
       ]
     },
     {
+      "id": 36,
+      "type": "stat",
+      "title": "Relayed (range)",
+      "description": "Bytes relayed for MTProxy clients in the selected time range, client to Telegram plus Telegram to client. telemt's API gives one figure per user with no direction; the exporter adds them up and exports only the total. Equals the Telegram MTProxy row on the Research dashboard.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "gridPos": {
+        "h": 4,
+        "w": 4,
+        "x": 10,
+        "y": 0
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "decbytes",
+          "noValue": "0 B",
+          "color": {
+            "mode": "thresholds"
+          },
+          "thresholds": {
+            "steps": [
+              {
+                "color": "text",
+                "value": null
+              }
+            ]
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "colorMode": "none",
+        "graphMode": "none",
+        "textMode": "auto"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "sum(increase(telemt_api_octets_total[$__range]))",
+          "instant": true,
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          }
+        }
+      ]
+    },
+    {
       "id": 35,
       "type": "text",
       "title": "Per-user metrics",
@@ -131,8 +188,8 @@
       },
       "gridPos": {
         "h": 4,
-        "w": 14,
-        "x": 10,
+        "w": 10,
+        "x": 14,
         "y": 0
       },
       "options": {

@@ -81,7 +81,7 @@ tests/install-noninteractive-test.sh SC1090 1
 tests/net-alloc-test.sh SC2164 1
 tests/nettune-template-test.sh SC2034 2
 tests/reality-desync-test.sh SC2034 1
-tests/snowflake-metrics-test.sh SC2034 3
+tests/snowflake-metrics-test.sh SC2034 2
 tests/strict-mode-test.sh SC2034 1
 tests/tls-note-test.sh SC2164 1
 tests/uuid-capture-test.sh SC2034 1

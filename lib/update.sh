@@ -483,6 +483,8 @@ check_source_rebuilds() {
         case "$f" in
             dns-router/*)                   svc="dns-router" ;;
             admin/*)                        svc="admin" ;;
+            # Shared modules, COPYed into each of these images.
+            exporters/lib/*)                svc="singbox-exporter xray-exporter wireguard-exporter amneziawg-exporter" ;;
             exporters/*/*)                  svc="${f#exporters/}"; svc="${svc%%/*}-exporter" ;;
             scripts/conduit-entrypoint.sh)  svc="psiphon-conduit" ;;   # name mismatch
             dockerfiles/Dockerfile.psiphon) svc="psiphon-conduit" ;;   # name mismatch

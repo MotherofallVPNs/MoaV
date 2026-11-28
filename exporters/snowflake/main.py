@@ -57,17 +57,18 @@ WINDOW_TAIL_BYTES = int(os.environ.get("SNOWFLAKE_WINDOW_TAIL_BYTES", str(8_000_
 # Trailing windows to expose, label -> seconds.
 WINDOWS = {"1h": 3600, "24h": 86400, "7d": 604800, "14d": 1209600}
 
-# KB=1024 to match the native traffic counters, which the dashboard already
-# scales by 1024 (tests/snowflake-metrics-test.sh trap #2). Snowflake's own log
-# uses decimal KB; the ~2.4% delta is accepted so the cumulative panels and the
-# live-throughput panels on the same dashboard agree with each other.
+# Decimal, as upstream: formatTraffic() divides the byte count by 1000 and calls
+# it "KB", in the log and in the native counters alike. IEC spellings stay binary.
 UNIT_BYTES = {
     "B": 1,
-    "KB": 1024, "KIB": 1024,
-    "MB": 1024 ** 2, "MIB": 1024 ** 2,
-    "GB": 1024 ** 3, "GIB": 1024 ** 3,
-    "TB": 1024 ** 4, "TIB": 1024 ** 4,
+    "KB": 1000, "KIB": 1024,
+    "MB": 1000 ** 2, "MIB": 1024 ** 2,
+    "GB": 1000 ** 3, "GIB": 1024 ** 3,
+    "TB": 1000 ** 4, "TIB": 1024 ** 4,
 }
+# Stamped into the state file. A file without it predates the fix and holds
+# totals summed with KB=1024; load_state() rescales those once.
+BYTE_BASE = 1000
 
 # Leading log timestamp, e.g. "2026/08/26 16:37:41". Parsed naive: the snowflake
 # and exporter containers share one TZ env, so naive-vs-naive age is correct
@@ -90,6 +91,7 @@ state = {
     "outbound_bytes": 0,  # cumulative up bytes
     "windows": 0,         # number of summary windows parsed (debug/freshness)
     "last_summary": 0,    # epoch of the newest parsed summary line
+    "byte_base": BYTE_BASE,  # bytes per log "KB" the totals were summed with
 }
 state_lock = threading.Lock()
 
@@ -154,6 +156,19 @@ def compute_windows(text, now):
     return b, c
 
 
+def rescale_legacy_bytes(saved):
+    """Convert totals a pre-fix exporter summed with KB=1024 (caller holds lock).
+
+    Exact for the integer "KB" lines upstream writes: n*1024 becomes n*1000.
+    """
+    if saved.get("byte_base") == BYTE_BASE:
+        return False
+    for k in ("inbound_bytes", "outbound_bytes"):
+        state[k] = int(state[k]) * BYTE_BASE // 1024
+    state["byte_base"] = BYTE_BASE
+    return True
+
+
 def load_state():
     """Seed cumulative totals from the persisted state file, if present."""
     try:
@@ -163,8 +178,13 @@ def load_state():
             for k in state:
                 if k in saved:
                     state[k] = saved[k]
+            rescaled = rescale_legacy_bytes(saved)
         print(f"snowflake-exporter: resumed state from {STATE_FILE} "
               f"(offset={state['offset']}, windows={state['windows']})")
+        if rescaled:
+            print("snowflake-exporter: rescaled lifetime byte totals from KB=1024 "
+                  "to KB=1000 (one-time, about 2.3% lower)")
+            save_state()
     except FileNotFoundError:
         print(f"snowflake-exporter: no state file yet at {STATE_FILE}; "
               f"backfilling from the start of {LOG_FILE}")
@@ -288,7 +308,7 @@ class MetricsHandler(BaseHTTPRequestHandler):
             wc = dict(window_state["conns"])
 
         out = [
-            "# HELP moav_snowflake_relayed_bytes_total Cumulative bytes relayed to Snowflake clients, across proxy and exporter restarts. Read raw for a lifetime total; the counter is backfilled flat, so increase()/rate() over a range reads 0.",
+            "# HELP moav_snowflake_relayed_bytes_total Cumulative bytes relayed to Snowflake clients (1 log KB = 1000 bytes), across proxy and exporter restarts. Read raw for a lifetime total; the counter is backfilled flat, so increase()/rate() over a range reads 0.",
             "# TYPE moav_snowflake_relayed_bytes_total counter",
             f'moav_snowflake_relayed_bytes_total{{direction="inbound"}} {snap["inbound_bytes"]}',
             f'moav_snowflake_relayed_bytes_total{{direction="outbound"}} {snap["outbound_bytes"]}',

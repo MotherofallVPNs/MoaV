@@ -25,6 +25,10 @@ POLL_INTERVAL = int(os.environ.get("POLL_INTERVAL", "15"))
 metrics_lock = threading.Lock()
 metrics = {}
 
+# Relayed bytes. telemt keeps them per user, in memory, from its own start.
+user_octets = {}    # username -> last total_octets seen (never exported)
+octets_total = 0
+
 
 def safe_get(url, timeout=5):
     """Fetch JSON from telemt API, return dict or None on error."""
@@ -37,6 +41,23 @@ def safe_get(url, timeout=5):
     except Exception:
         pass
     return None
+
+
+def add_user_octets(users):
+    """Advance the relayed-bytes total by each user's delta and return it.
+
+    Summing the users instead would dip when telemt restarts or drops a user,
+    and increase() reads every dip as a full counter reset.
+    """
+    global octets_total
+    for u in users:
+        name, val = u.get("username"), u.get("total_octets")
+        if name is None or isinstance(val, bool) or not isinstance(val, int):
+            continue
+        prev = user_octets.get(name, 0)
+        octets_total += val - prev if val >= prev else val
+        user_octets[name] = val
+    return octets_total
 
 
 def poll_telemt_api():
@@ -219,6 +240,16 @@ def poll_telemt_api():
             new_metrics["telemt_api_connections_current"] = (
                 "gauge", "Current active connections from API",
                 conns.get("current", conns.get("active", 0))
+            )
+
+        # --- Traffic (payload bytes, client to DC plus DC to client) ---
+        # The API reports one figure per user with no direction; only the
+        # aggregate is exported, so no username reaches Prometheus.
+        users = safe_get(f"{TELEMT_API}/v1/stats/users")
+        if isinstance(users, list):
+            new_metrics["telemt_api_octets_total"] = (
+                "counter", "Bytes relayed for MTProxy clients, both directions",
+                add_user_octets(users)
             )
 
         with metrics_lock:
