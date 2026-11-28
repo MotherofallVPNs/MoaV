@@ -6,8 +6,9 @@
 # Dockerfile.xray, and a big win on low-RAM hosts where the Go compile is one of
 # the heaviest builds. The prebuilt binary is extracted by copying the official
 # image's rootfs into an alpine stage and locating `proxy`, so it keeps working
-# regardless of the upstream image's path/base. Our runtime adds iproute2 for
-# `tc` bandwidth limiting (the official image lacks it) plus our entrypoint.
+# regardless of the upstream image's path/base. Our runtime adds iproute2 (`tc`)
+# and nftables for the Snowflake-only bandwidth limit, su-exec to drop the proxy
+# to an unprivileged UID, plus our entrypoint.
 #
 # To force the source-compile fallback (e.g. Docker Hub unreachable for the
 # prebuilt image, or an unsupported arch):
@@ -61,18 +62,30 @@ FROM ${SNOWFLAKE_BINARY} AS binary
 # --- Runtime ------------------------------------------------------------------
 FROM alpine:3.24
 
+# iproute2 + nftables: the scoped limiter. su-exec: drop the proxy to its own UID.
+# The check fails the build if this tc cannot drive CAKE; the sch_cake, ifb,
+# cls_fw and act_mirred kernel modules come from the host at run time.
 RUN apk add --no-cache \
     iproute2 \
-    ca-certificates
+    nftables \
+    su-exec \
+    ca-certificates && \
+    tc qdisc add cake help 2>&1 | grep -q bandwidth && \
+    nft --version >/dev/null
+
+# Dedicated UID: the limiter matches the proxy's packets by this number in the
+# host network namespace, so it must not belong to anything else on the host.
+RUN addgroup -g 60999 snowflake && \
+    adduser -D -H -u 60999 -G snowflake -s /sbin/nologin snowflake
 
 COPY --from=binary /proxy /bin/proxy
 
-# Copy entrypoint script
+# Copy entrypoint (root supervisor) and the limiter script
 COPY scripts/snowflake-entrypoint.sh /entrypoint.sh
+COPY scripts/snowflake-shaper.sh /usr/local/bin/snowflake-shaper
 # Explicit modes: the checkout may be owner-only (umask 077) and COPY keeps that.
-RUN chmod 755 /entrypoint.sh
+RUN chmod 755 /entrypoint.sh /usr/local/bin/snowflake-shaper /bin/proxy
 
-# Create nobody user if it doesn't exist
-RUN adduser -D -u 65534 nobody 2>/dev/null || true
-
+# Starts as root on purpose: the entrypoint installs the limiter, then runs the
+# proxy as uid 60999 with no capabilities.
 ENTRYPOINT ["/entrypoint.sh"]

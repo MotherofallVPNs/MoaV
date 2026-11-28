@@ -51,6 +51,36 @@ for tr in tcp udp; do
     if printf '%s\n' "$svc" | grep -qE ":4443/$tr\""; then ok "compose publishes 4443/$tr"; else bad "compose does not publish 4443/$tr"; fi
 done
 
+# --- metrics: the endpoint's own byte counter, scraped by Prometheus -----------
+# TrustTunnel had no byte counter on any dashboard: its [metrics] listener was off.
+tmpl="$ROOT/configs/trusttunnel/vpn.toml.template"
+if awk '/^\[metrics\]/{f=1;next} f&&/^\[/{exit} f' "$tmpl" | grep -qx 'address = "0.0.0.0:1987"' \
+   && awk '/^\[metrics\]/{f=1;next} f&&/^\[/{exit} f' "$tmpl" | grep -qx 'per_client_metrics = false'; then
+    ok "vpn.toml enables the metrics listener, aggregate only (no usernames)"
+else
+    bad "vpn.toml.template does not enable [metrics] on 0.0.0.0:1987 with per_client_metrics = false"
+fi
+if printf '%s\n' "$svc" | grep -qE '^      - "[^"]*:1987'; then
+    bad "compose publishes the TrustTunnel metrics port on the host"
+elif printf '%s\n' "$svc" | awk '/^    expose:/{f=1;next} f&&/^    [a-z]/{exit} f' | grep -q '"1987"'; then
+    ok "compose exposes 1987 to moav_net only (not published)"
+else
+    bad "compose does not expose the TrustTunnel metrics port 1987"
+fi
+if python3 - "$ROOT/configs/monitoring/prometheus.yml" <<'PY'
+import re, sys, yaml
+jobs = {j["job_name"]: j for j in yaml.safe_load(open(sys.argv[1]))["scrape_configs"]}
+j = jobs["trusttunnel"]
+assert j["static_configs"][0]["targets"] == ["trusttunnel:1987"]
+r = j["metric_relabel_configs"][0]
+# Upstream names are bare (inbound_traffic_bytes); the dashboards read the prefixed ones.
+assert r["target_label"] == "__name__" and r["replacement"] == "trusttunnel_${1}"
+for name in ("inbound_traffic_bytes", "outbound_traffic_bytes", "client_sessions"):
+    assert re.fullmatch(r["regex"], name), name
+PY
+then ok "prometheus scrapes trusttunnel:1987 and prefixes the bare metric names"
+else bad "prometheus.yml has no working trusttunnel scrape job (target or relabel)"; fi
+
 # A bare `tun` match hits "TRUSTTUNNEL_CLIENT" on every log line, so `moav test`
 # read any early client exit (a rejected login too) as "no TUN" and passed.
 tunline="$(grep 'Failed to initialize tunnel' "$ROOT/tests/client-test.sh" | grep 'grep ')"
@@ -424,6 +454,14 @@ else
     bad "isolation on: egress filter / private filter not in place in the real container:"
     printf '%s\n' "$rules" | tail -6 | sed 's/^/        /'
 fi
+# Scraped from a neighbour container, the way Prometheus reaches it.
+scrape() { docker run --rm --network "$TAG" "$TAG-client" curl -s -m 5 "http://$EIP:1987/metrics" 2>/dev/null; }
+metric_sum() { awk -v m="$1" '$1 ~ "^" m "({|$)" {s += $NF} END {printf "%d", s}'; }
+if scrape | grep -q '^# TYPE outbound_tcp_sockets gauge'; then
+    ok "isolation on: /metrics answers a neighbour container (the egress filter lets the reply out)"
+else
+    bad "isolation on: the metrics listener on :1987 does not answer a neighbour container"
+fi
 for d in $DESTS; do
     name="${d%%:*}"; rest="${d#*:}"; ip="${rest%%:*}"; protos="${rest#*:}"
     for proto in ${protos//,/ }; do
@@ -459,6 +497,18 @@ if start_endpoint "$work/stock" off; then
             fi
         done
     done
+    m="$(scrape)"
+    up="$(metric_sum inbound_traffic_bytes <<<"$m")"; down="$(metric_sum outbound_traffic_bytes <<<"$m")"
+    if [ "${up:-0}" -gt 0 ] && [ "${down:-0}" -gt 0 ]; then
+        ok "the endpoint counts tunneled payload (inbound_traffic_bytes=$up, outbound_traffic_bytes=$down)"
+    else
+        bad "tunneled traffic did not move the byte counters (inbound=${up:-none}, outbound=${down:-none})"
+    fi
+    if grep -qE 'username=|_per_user' <<<"$m"; then
+        bad "the metrics endpoint exposes usernames (per_client_metrics must stay false)"
+    else
+        ok "no username on the metrics endpoint"
+    fi
     for proto in http2 http3; do
         r="$(run_client "$proto" "wrong-password" 10)"
         probe_failed "auth/$proto" "$r" && continue

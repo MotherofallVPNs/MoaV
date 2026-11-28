@@ -41,3 +41,9 @@ initial_max_streams_bidi = 4096
 initial_max_streams_uni = 4096
 disable_active_migration = true
 enable_early_data = true
+
+# Prometheus metrics, scraped by the monitoring profile. Aggregate only (no
+# usernames); the port is not published, so only moav_net can reach it.
+[metrics]
+address = "0.0.0.0:1987"
+per_client_metrics = false

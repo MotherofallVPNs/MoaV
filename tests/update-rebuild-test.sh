@@ -70,6 +70,7 @@ must_queue "sing-box entrypoint"       sing-box    "scripts/sing-box-entrypoint.
 must_queue "conduit name mismatch"     psiphon-conduit "scripts/conduit-entrypoint.sh"
 must_queue "egress lib (COPY'd)"       trusttunnel "scripts/lib/egress-isolation.sh"
 must_queue "trusttunnel egress lib"    trusttunnel "scripts/lib/egress-trusttunnel.sh"
+must_queue "snowflake limiter script"  snowflake   "scripts/snowflake-shaper.sh"
 
 # --- bind-mounted / infra paths must NOT ------------------------------------
 must_not_queue() {  # <label> <path...>
@@ -86,6 +87,11 @@ must_not_queue "a docs change"               "README.md" "CHANGELOG.md"
 # A change to an exporter that IS in compose queues its rebuild.
 must_queue "the snowflake exporter"  snowflake-exporter  "exporters/snowflake/main.py"
 must_queue "a live exporter change"  singbox-exporter    "exporters/singbox/main.py"
+# exporters/lib is COPYed into four images; it mapped to a "lib-exporter" that
+# does not exist, so a fix to the site or geoip module never reached a container.
+for svc in singbox-exporter xray-exporter wireguard-exporter amneziawg-exporter; do
+    must_queue "a shared exporter module"  "$svc"  "exporters/lib/sitestats.py"
+done
 # But a path whose service is NOT in compose (deleted/unknown) must not be
 # suggested -- a needless build can OOM a 1 GB VPS. Regression: #295 deleted an
 # exporter yet the deletion diff still prompted `moav build <it>`.

@@ -483,10 +483,13 @@ check_source_rebuilds() {
         case "$f" in
             dns-router/*)                   svc="dns-router" ;;
             admin/*)                        svc="admin" ;;
+            # Shared modules, COPYed into each of these images.
+            exporters/lib/*)                svc="singbox-exporter xray-exporter wireguard-exporter amneziawg-exporter" ;;
             exporters/*/*)                  svc="${f#exporters/}"; svc="${svc%%/*}-exporter" ;;
             scripts/conduit-entrypoint.sh)  svc="psiphon-conduit" ;;   # name mismatch
             dockerfiles/Dockerfile.psiphon) svc="psiphon-conduit" ;;   # name mismatch
             scripts/client-*.sh)            svc="client" ;;
+            scripts/snowflake-shaper.sh)    svc="snowflake" ;;         # COPY'd, not an entrypoint
             # COPY'd into every image that enforces egress isolation.
             scripts/lib/egress-isolation.sh) svc="sing-box xray wireguard amneziawg trusttunnel" ;;
             scripts/lib/egress-trusttunnel.sh) svc="trusttunnel" ;;
