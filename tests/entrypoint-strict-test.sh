@@ -133,8 +133,8 @@ grep -q 'head -1 || true)' "$ROOT/scripts/admin-entrypoint.sh" \
     && ok "admin: cert-dir lookup guarded" || bad "admin: unguarded find|tail|head"
 grep -q 'head -10 .*|| true)' "$ROOT/scripts/sing-box-entrypoint.sh" \
     && ok "sing-box: inbound-tag scan guarded" || bad "sing-box: unguarded grep|head|sed"
-grep -q 'head -1 || true)' "$ROOT/scripts/snowflake-entrypoint.sh" \
-    && ok "snowflake: default-route lookup guarded" || bad "snowflake: unguarded ip route|grep|awk|head"
+# snowflake's route lookup moved to snowflake-shaper.sh (no pipefail, no head);
+# its behavior is covered by tests/snowflake-shaper-test.sh.
 
 # --- functional coverage lives in the e2e, deliberately ------------------------
 # A docker-based harness was written here and removed: capturing a container that

@@ -6,6 +6,7 @@ Guarantees, all enforced here rather than downstream:
   * no client identifier is ever returned, in any label
   * a site is named only after MIN_CLIENTS distinct clients have reached it
   * everything below that threshold accumulates under "other"
+  * outside a named site, a port is named only after MIN_CLIENTS clients used it
   * exposed counters advance on a bucket boundary, not per poll
 """
 import hashlib
@@ -174,6 +175,7 @@ class SiteStats:
         self._unlocated = {}      # site -> pending bytes with no country yet
         self._conns = {}          # site -> connections opened this bucket
         self._ports = {}          # (site, port, network) -> pending bytes, research only
+        self._port_clients = {}   # (port, network) -> set of salted client digests
         self._resolver = resolver  # site -> country code; see resolve_country()
         # A folded name is often not a host: cdninstagram.com and gvt1.com have
         # no A record, only their subdomains do. Resolve something real instead.
@@ -217,6 +219,7 @@ class SiteStats:
             if RESEARCH and port:
                 k = (site, str(port), network or "tcp")
                 self._ports[k] = self._ports.get(k, 0) + up + down
+                self._port_clients.setdefault(k[1:], set()).add(_client_key(client))
 
     def _load(self):
         if not ENABLED:
@@ -305,7 +308,12 @@ class SiteStats:
             below = [len(self._clients.get(s, ())) for s in self._pending
                      if s != OTHER and s not in named]
             folded, folded_max = len(below), (max(below) if below else 0)
-            self._clients = {}
+            # Same threshold for a port seen outside the named sites: a port
+            # only one client used is as telling as a site only one client used.
+            crowd = sorted(((len(c), pk) for pk, c in self._port_clients.items()
+                            if len(c) >= MIN_CLIENTS), reverse=True)
+            open_ports = {pk for _, pk in crowd[:TOP_N]}
+            self._clients, self._port_clients = {}, {}
             self._pending, self._countries = {}, {}
             self._unlocated, self._ports, self._conns = {}, {}, {}
             self._host_sample = {}
@@ -326,8 +334,11 @@ class SiteStats:
                 c = self._site_country.get(site, "") if site in named else ""
                 self.countries[c or "unknown"] = self.countries.get(c or "unknown", 0) + n
             for k, n in ports.items():
-                if k[0] in named:
-                    self.ports[k] = self.ports.get(k, 0) + n
+                # Unnamed sites keep their bytes under "other", so the port
+                # counters add up to the site counters instead of to a subset.
+                if k[0] not in named:
+                    k = (OTHER,) + (k[1:] if k[1:] in open_ports else (OTHER, k[2]))
+                self.ports[k] = self.ports.get(k, 0) + n
             for site, n in conns.items():
                 key = site if site in named else OTHER
                 self.conns[key] = self.conns.get(key, 0) + n

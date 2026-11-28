@@ -564,12 +564,19 @@ services:
     environment:
       - TZ=${TZ:-UTC}
       - GODEBUG=multipathtcp=0
-      - SNOWFLAKE_BANDWIDTH=${SNOWFLAKE_BANDWIDTH:-50}
+      # Mbit/s, Snowflake traffic only. `-` not `:-`: a missing key means 5, an
+      # empty or 0 value means unlimited (nothing is installed on the host).
+      - SNOWFLAKE_BANDWIDTH=${SNOWFLAKE_BANDWIDTH-5}
       - SNOWFLAKE_CAPACITY=${SNOWFLAKE_CAPACITY:-20}
+      - SNOWFLAKE_UID=${SNOWFLAKE_UID:-60999}
+      - SNOWFLAKE_FWMARK=${SNOWFLAKE_FWMARK:-0x20000000}
     cap_drop:
       - ALL
+    # Held by the root supervisor only; the proxy runs as SNOWFLAKE_UID with none.
     cap_add:
-      - NET_ADMIN
+      - NET_ADMIN   # install and remove the Snowflake-only limiter
+      - SETUID      # drop the proxy to SNOWFLAKE_UID
+      - SETGID
     security_opt:
       - no-new-privileges:true
     read_only: true
@@ -693,6 +700,8 @@ services:
     ports:
       - "${PORT_TRUSTTUNNEL:-4443}:4443/tcp"   # HTTP/2
       - "${PORT_TRUSTTUNNEL:-4443}:4443/udp"   # HTTP/3 (QUIC)
+    expose:
+      - "1987"   # Prometheus metrics (aggregate), moav_net only
     volumes:
       - ./configs/trusttunnel:/etc/trusttunnel:ro
       - moav_certs:/certs:ro

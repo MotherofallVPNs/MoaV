@@ -21,6 +21,9 @@ user_last_seen = {}  # user -> timestamp
 active_users = set()  # users seen in last 5 minutes
 user_upload = defaultdict(int)  # user -> upload bytes (cumulative)
 user_download = defaultdict(int)  # user -> download bytes (cumulative)
+# Server-wide totals, advanced by per-user deltas. Summing the per-user values
+# instead dips each time a user reappears after an xray restart.
+traffic_total = {"up": 0, "down": 0}
 inbound_upload = defaultdict(int)  # inbound_tag -> upload bytes (cumulative)
 inbound_download = defaultdict(int)  # inbound_tag -> download bytes (cumulative)
 country_connections = defaultdict(int)  # country -> total connections
@@ -155,6 +158,14 @@ def query_xray_stats():
         parse_inbound_stats(inbound_output)
 
 
+def _advance(store, user, value):
+    """Record a user's counter; return the bytes added since the last reading."""
+    prev = store.get(user, 0)
+    store[user] = value
+    # A lower value means xray restarted and this user's counter began again.
+    return value - prev if value >= prev else value
+
+
 def parse_stats_output(output: str):
     """Parse JSON stats output from xray api statsquery (cumulative values)."""
     global stats_query_count
@@ -179,9 +190,9 @@ def parse_stats_output(output: str):
 
             with metrics_lock:
                 if direction == "uplink":
-                    user_upload[username] = value
+                    traffic_total["up"] += _advance(user_upload, username, value)
                 elif direction == "downlink":
-                    user_download[username] = value
+                    traffic_total["down"] += _advance(user_download, username, value)
             parsed_count += 1
 
     stats_query_count += 1
@@ -338,8 +349,8 @@ class MetricsHandler(BaseHTTPRequestHandler):
                     output.append(f'xray_user_download_bytes{{user="{user}"}} {bytes_val}')
 
                 # Total upload/download
-                total_up = sum(user_upload.values())
-                total_down = sum(user_download.values())
+                total_up = traffic_total["up"]
+                total_down = traffic_total["down"]
                 output.append('# HELP xray_upload_bytes_total Total upload bytes across all users')
                 output.append('# TYPE xray_upload_bytes_total counter')
                 output.append(f'xray_upload_bytes_total {total_up}')

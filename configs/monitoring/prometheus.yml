@@ -87,6 +87,21 @@ scrape_configs:
       - targets: ['snowflake-exporter:9105']
     scrape_timeout: 10s
 
+  # TrustTunnel endpoint - native Prometheus metrics ([metrics] in vpn.toml)
+  # NOTE: Only available when running with --profile trusttunnel
+  # Aggregate sessions and payload bytes per client protocol, no usernames
+  # (per_client_metrics = false). Upstream names carry no prefix, so they are
+  # renamed here: inbound_traffic_bytes -> trusttunnel_inbound_traffic_bytes.
+  - job_name: 'trusttunnel'
+    static_configs:
+      - targets: ['trusttunnel:1987']
+    scrape_timeout: 10s
+    metric_relabel_configs:
+      - source_labels: [__name__]
+        regex: '(client_sessions|inbound_traffic_bytes|outbound_traffic_bytes|outbound_tcp_sockets|outbound_udp_sockets)'
+        target_label: __name__
+        replacement: 'trusttunnel_${1}'
+
   # telemt - Telegram MTProxy native Prometheus metrics
   # NOTE: Only available when running with --profile telegram
   # telemt binds its raw metrics endpoint (9090) to loopback with no config to

@@ -329,7 +329,7 @@
               { "color": "green", "value": null }
             ]
           },
-          "unit": "binBps"
+          "unit": "Bps"
         },
         "overrides": []
       },
@@ -351,17 +351,18 @@
       "targets": [
         {
           "datasource": { "type": "prometheus", "uid": "prometheus" },
-          "expr": "sum(rate(node_network_receive_bytes_total{device!~\"lo|veth.*|docker.*|br-.*\"}[5m]))",
+          "expr": "sum(rate(container_network_receive_bytes_total{id=\"/\",interface!~\"lo|veth.*|docker.*|br-.*\"}[5m]))",
           "legendFormat": "Receive",
           "refId": "A"
         },
         {
           "datasource": { "type": "prometheus", "uid": "prometheus" },
-          "expr": "-sum(rate(node_network_transmit_bytes_total{device!~\"lo|veth.*|docker.*|br-.*\"}[5m]))",
+          "expr": "-sum(rate(container_network_transmit_bytes_total{id=\"/\",interface!~\"lo|veth.*|docker.*|br-.*\"}[5m]))",
           "legendFormat": "Transmit",
           "refId": "B"
         }
       ],
+      "description": "The server's own network interfaces, from cAdvisor's host-level counters. node-exporter runs in its own network namespace, so its interface counters were the monitoring container's traffic, not the server's.",
       "title": "Network I/O",
       "type": "timeseries"
     },
