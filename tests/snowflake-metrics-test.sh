@@ -21,8 +21,9 @@
 #  - connections_total is a CounterVec: with no observations it emits NOTHING,
 #    so the per-country panel looks absent until a real connection completes.
 #  - the NATIVE traffic counters are KILOBYTES despite the *_bytes_total name,
-#    so the live-throughput panels must multiply by 1024. The exporter already
-#    emits bytes, so its cumulative panels must NOT.
+#    and upstream's kilobyte is 1000 bytes (formatTraffic divides by 1000), so
+#    the live-throughput panels must multiply by 1000. Multiplying by 1024 read
+#    2.4% high. The exporter already emits bytes, so its panels must NOT scale.
 set -uo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -99,21 +100,30 @@ while IFS='|' read -r type title expr unit min; do
                 *) bad "'$title' builds a cumulative total from the resetting native counter" ;;
             esac ;;
     esac
-    # NATIVE traffic counters are KB: any panel using them raw must *1024.
+    # NATIVE traffic counters are decimal KB: any panel using them must *1000.
     case "$expr" in
         *traffic_inbound*|*traffic_outbound*)
             case "$expr" in
-                *1024*) ok "'$title' scales native KB to bytes" ;;
-                *)      bad "'$title' uses a native traffic counter without *1024 — off by 1024x" ;;
+                *1024*) bad "'$title' scales native KB by 1024 — upstream's KB is 1000 bytes (2.4% high)" ;;
+                *'* 1000'*) ok "'$title' scales native KB to bytes (x1000)" ;;
+                *)      bad "'$title' uses a native traffic counter without *1000 — off by 1000x" ;;
             esac ;;
     esac
     # The exporter already emits BYTES (both the _total counter and the _window
-    # gauge): its panels must NOT *1024.
+    # gauge): its panels must NOT scale.
     case "$expr" in
         *moav_snowflake_relayed_bytes*)
             case "$expr" in
-                *1024*) bad "'$title' scales the exporter's byte counter by 1024 — 1024x too high" ;;
+                *1024*|*'* 1000'*) bad "'$title' scales the exporter's byte counter — 1000x too high" ;;
                 *)      ok "'$title' uses the exporter's byte counter as-is" ;;
+            esac ;;
+    esac
+    # Bytes are shown in the proxy's own decimal units, so a panel and the log agree.
+    case "$expr" in
+        *traffic_inbound*|*traffic_outbound*|*moav_snowflake_relayed_bytes*)
+            case "$unit" in
+                decbytes|Bps) ok "'$title' displays decimal units ($unit)" ;;
+                *) bad "'$title' displays '$unit' — binary units disagree with the proxy log" ;;
             esac ;;
     esac
 done < "$dash"
@@ -142,7 +152,7 @@ python3 - "$EXP" <<'PY'
 import sys, importlib.util
 spec = importlib.util.spec_from_file_location("sfexp", sys.argv[1] + "/main.py")
 m = importlib.util.module_from_spec(spec); spec.loader.exec_module(m)
-# reset shared state, feed sample summary lines (KB=1024 per the exporter)
+# reset shared state, feed sample summary lines (KB=1000, as upstream)
 for k in ("connections","inbound_bytes","outbound_bytes","windows"):
     m.state[k] = 0
 lines = [
@@ -154,8 +164,8 @@ lines = [
 for ln in lines:
     m.parse_line(ln)
 exp_conn = 5
-exp_in = 8667*1024 + int(1.5*1024*1024)
-exp_out = (512+256)*1024
+exp_in = 8667*1000 + int(1.5*1000*1000)
+exp_out = (512+256)*1000
 assert m.state["connections"] == exp_conn, ("connections", m.state["connections"], exp_conn)
 assert m.state["inbound_bytes"] == exp_in, ("inbound", m.state["inbound_bytes"], exp_in)
 assert m.state["outbound_bytes"] == exp_out, ("outbound", m.state["outbound_bytes"], exp_out)
@@ -175,13 +185,49 @@ wlines = [
 ]
 wb, wc = m.compute_windows("\n".join(wlines), now)
 assert (wc["1h"], wc["24h"], wc["7d"], wc["14d"]) == (5, 8, 8, 15), wc
-assert wb[("inbound", "1h")] == 1000 * 1024, wb[("inbound", "1h")]
-assert wb[("inbound", "14d")] == (1000 + 500 + 2000) * 1024, wb[("inbound", "14d")]
-assert wb[("outbound", "14d")] == (100 + 50 + 200) * 1024, wb[("outbound", "14d")]
+assert wb[("inbound", "1h")] == 1000 * 1000, wb[("inbound", "1h")]
+assert wb[("inbound", "14d")] == (1000 + 500 + 2000) * 1000, wb[("inbound", "14d")]
+assert wb[("outbound", "14d")] == (100 + 50 + 200) * 1000, wb[("outbound", "14d")]
+# an IEC spelling, should upstream ever emit one, stays binary
+assert m._to_bytes("2", "KiB") == 2048 and m._to_bytes("2", "KB") == 2000
 print("PARSE_OK")
 PY
-if [ $? -eq 0 ]; then ok "exporter parses connections + KB/MB traffic, ignores non-summary lines"
+if [ $? -eq 0 ]; then ok "exporter parses connections + KB/MB traffic as decimal, ignores non-summary lines"
 else bad "exporter parse logic is wrong"; fi
+
+# --- state written with KB=1024 is rescaled once, and only once ----------------
+# The lifetime totals live in a state file. A file from before the fix holds
+# n*1024 per log KB; resuming it unchanged would keep the old 2.4% forever, and
+# rescaling it on every start would shrink the total each restart.
+python3 - "$EXP" <<'PY'
+import sys, importlib.util, json, os, tempfile
+spec = importlib.util.spec_from_file_location("sfexp", sys.argv[1] + "/main.py")
+m = importlib.util.module_from_spec(spec); spec.loader.exec_module(m)
+m.print = lambda *a, **k: None
+tmp = tempfile.mkdtemp()
+m.STATE_FILE = os.path.join(tmp, "state.json")
+legacy = {"offset": 4242, "inode": 7, "connections": 1637, "windows": 900, "last_summary": 1,
+          "inbound_bytes": 215236418 * 1024, "outbound_bytes": 19915226 * 1024}
+json.dump(legacy, open(m.STATE_FILE, "w"))
+m.load_state()
+assert m.state["inbound_bytes"] == 215236418 * 1000, m.state["inbound_bytes"]
+assert m.state["outbound_bytes"] == 19915226 * 1000, m.state["outbound_bytes"]
+assert m.state["connections"] == 1637 and m.state["offset"] == 4242      # nothing else moves
+saved = json.load(open(m.STATE_FILE))
+assert saved["byte_base"] == 1000 and saved["inbound_bytes"] == 215236418 * 1000, saved
+m.load_state()                                                            # second start: no-op
+assert m.state["inbound_bytes"] == 215236418 * 1000, "rescaled twice"
+# a fresh install has no state file and must not be scaled at all
+os.remove(m.STATE_FILE)
+for k in ("inbound_bytes", "outbound_bytes"):
+    m.state[k] = 0
+m.parse_line("2026/08/26 16:37:41 In the last 1m30s, there were 1 completed successful connections. Traffic Relayed ↓ 10 KB (0.00 KB/s), ↑ 1 KB (0.00 KB/s).")
+m.save_state(); m.load_state()
+assert m.state["inbound_bytes"] == 10000, m.state["inbound_bytes"]
+import shutil; shutil.rmtree(tmp)
+PY
+if [ $? -eq 0 ]; then ok "a pre-fix state file is rescaled KB=1024 -> 1000 exactly once"
+else bad "legacy state is not rescaled (or is rescaled on every start)"; fi
 
 # --- version pin -------------------------------------------------------------
 # The compose default is only a default: an installed .env pins the old value and

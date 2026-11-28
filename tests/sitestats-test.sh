@@ -167,6 +167,45 @@ grep -q 'moav_site_port_bytes_total' <<<"$out" \
     && ok "research mode adds destination port" \
     || bad "research mode did not add the port metric"
 
+# --- ports cover every byte, not only the named sites ------------------------
+# The port counters used to be kept for named sites only, so on a live server
+# the port panels described 38% of sing-box's bytes (4.57 of 12.16 GB in 24h).
+out=$(run_py ENABLE_SITE_ANALYTICS=true ENABLE_SITE_ANALYTICS_RESEARCH=true \
+             SITE_ANALYTICS_MIN_CLIENTS=5 SITE_ANALYTICS_STATE=/nonexistent/state.json <<'PY'
+import re, sitestats
+s = sitestats.SiteStats(now=0)
+for i in range(9):                       # a named site
+    s.record("10.0.0.%d" % i, "a.popular-site.net", 10, 10, port="443", network="tcp")
+for i in range(6):                       # six one-client sites, one port in common
+    s.record("10.0.1.%d" % i, "solo%d.example" % i, 5, 5, port="443", network="udp")
+s.record("10.0.2.1", "one.lonely-site.io", 7, 7, port="8291", network="tcp")
+s.record("10.0.2.2", "198.51.100.7", 3, 3, port="51820", network="udp")
+s.maybe_roll(now=99999)
+body = [l for l in s.render() if not l.startswith("#")]
+total = lambda name: sum(int(l.rsplit(" ", 1)[1]) for l in body if l.startswith(name))
+ports = "\n".join(l for l in body if l.startswith("moav_site_port_bytes_total"))
+print("PORT_BYTES=%d SITE_BYTES=%d" % (total("moav_site_port_bytes_total"),
+                                       total("moav_site_traffic_bytes_total")))
+print("CROWD_PORT=%s" % ('{site="other",port="443",network="udp"} 60' in ports))
+print("LONE_PORT=%s" % bool(re.search(r'port="(8291|51820)"', ports)))
+print("FOLDED=%s" % ('{site="other",port="other",network="tcp"} 14' in ports
+                     and '{site="other",port="other",network="udp"} 6' in ports))
+print("SITE_LEAK=%s" % bool(re.search(r"solo\d|lonely-site|198\.51", ports)))
+PY
+)
+grep -q 'PORT_BYTES=260 SITE_BYTES=260' <<<"$out" \
+    && ok "port counters add up to the site counters (nothing dropped with 'other')" \
+    || bad "port counters cover only part of the traffic: $(grep PORT_BYTES <<<"$out")"
+grep -q 'CROWD_PORT=True' <<<"$out" \
+    && ok "a port k clients used outside the named sites is kept, under site=other" \
+    || bad "a port that cleared the threshold was folded away"
+grep -q 'LONE_PORT=False' <<<"$out" && grep -q 'FOLDED=True' <<<"$out" \
+    && ok "a port fewer than k clients used is folded into port=other, network kept" \
+    || bad "a port only one client used was named: $out"
+grep -q 'SITE_LEAK=False' <<<"$out" \
+    && ok "no sub-threshold site is named on the port metric" \
+    || bad "the port metric names a site below the threshold"
+
 # --- research mode must stay opt-in ------------------------------------------
 out=$(run_py ENABLE_SITE_ANALYTICS=true <<'PY'
 import sitestats
