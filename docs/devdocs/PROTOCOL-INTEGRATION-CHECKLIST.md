@@ -286,6 +286,8 @@
   ARG NEWPROTO_VERSION=x.y.z
   RUN ... download and install binary ...
   ```
+  Download through `dockerfiles/fetch-verified.sh` with a pinned SHA256, here and in the
+  server Dockerfile: see [CHECKSUMS.md](CHECKSUMS.md).
 - [ ] Add runtime dependencies if needed (e.g., `libpcap` for raw sockets)
 - [ ] Add to comment header listing supported protocols (~line 4)
 

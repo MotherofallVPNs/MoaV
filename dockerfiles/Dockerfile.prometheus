@@ -14,7 +14,12 @@ RUN apk add --no-cache ca-certificates tzdata wget
 
 # Download pre-built Prometheus binary from GitHub releases
 # Note: Prometheus 3.x removed console_libraries/consoles, so we handle both versions
-RUN wget -q "https://github.com/prometheus/prometheus/releases/download/v${PROMETHEUS_VERSION}/prometheus-${PROMETHEUS_VERSION}.linux-${TARGETARCH}.tar.gz" -O /tmp/prometheus.tar.gz && \
+# The tarball is checked against the sha256 pinned in dockerfiles/checksums/
+RUN --mount=type=bind,source=dockerfiles/fetch-verified.sh,target=/pins/fetch-verified.sh \
+    --mount=type=bind,source=dockerfiles/checksums/prometheus.sha256,target=/pins/prometheus.sha256 \
+    sh /pins/fetch-verified.sh fetch /pins/prometheus.sha256 "${PROMETHEUS_VERSION}" \
+        "https://github.com/prometheus/prometheus/releases/download/v${PROMETHEUS_VERSION}/prometheus-${PROMETHEUS_VERSION}.linux-${TARGETARCH}.tar.gz" \
+        /tmp/prometheus.tar.gz && \
     tar -xzf /tmp/prometheus.tar.gz -C /tmp && \
     mv /tmp/prometheus-${PROMETHEUS_VERSION}.linux-${TARGETARCH}/prometheus /bin/prometheus && \
     mv /tmp/prometheus-${PROMETHEUS_VERSION}.linux-${TARGETARCH}/promtool /bin/promtool && \

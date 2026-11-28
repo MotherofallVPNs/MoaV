@@ -433,7 +433,8 @@ build_local_images() {
         fi
 
         info "Building $service ($description)${version_value:+ v$version_value}..."
-        if docker build $no_cache $build_args -f "$dockerfile" -t "$image_tag" .; then
+        # BuildKit: the Dockerfiles bind-mount their checksum pins (RUN --mount).
+        if DOCKER_BUILDKIT=1 docker build $no_cache $build_args -f "$dockerfile" -t "$image_tag" .; then
             success "$service built: $image_tag"
             built_count=$((built_count + 1))
 

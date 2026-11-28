@@ -271,14 +271,24 @@ else
 fi
 
 # --- helper image: official client + a target that reports who called it ----
-if docker build -q -t "$TAG-client" --build-arg "CVER=$CVER" - >"$work/build-client.log" 2>&1 <<'EOF'
+# No build context here, so the pinned sha256 goes in as a build arg.
+client_sum() {
+    awk -v k="$CVER/trusttunnel_client-v$CVER-linux-$1.tar.gz" '$2 == k { print $1; exit }' \
+        "$ROOT/dockerfiles/checksums/trusttunnel-client.sha256"
+}
+if docker build -q -t "$TAG-client" --build-arg "CVER=$CVER" \
+        --build-arg "SUM_X86_64=$(client_sum x86_64)" --build-arg "SUM_AARCH64=$(client_sum aarch64)" \
+        - >"$work/build-client.log" 2>&1 <<'EOF'
 FROM debian:bookworm-slim
 ARG CVER
+ARG SUM_X86_64
+ARG SUM_AARCH64
 RUN apt-get update && apt-get install -y --no-install-recommends \
         ca-certificates curl iproute2 iptables socat && rm -rf /var/lib/apt/lists/*
-RUN case "$(dpkg --print-architecture)" in arm64) A=aarch64 ;; *) A=x86_64 ;; esac && \
-    curl -fsSL --retry 3 "https://github.com/TrustTunnel/TrustTunnelClient/releases/download/v${CVER}/trusttunnel_client-v${CVER}-linux-${A}.tar.gz" \
-        | tar -xz --strip-components=1 -C /usr/local/bin && \
+RUN case "$(dpkg --print-architecture)" in arm64) A=aarch64; S="$SUM_AARCH64" ;; *) A=x86_64; S="$SUM_X86_64" ;; esac && \
+    curl -fsSL --retry 3 -o /tmp/tt.tar.gz "https://github.com/TrustTunnel/TrustTunnelClient/releases/download/v${CVER}/trusttunnel_client-v${CVER}-linux-${A}.tar.gz" && \
+    echo "${S}  /tmp/tt.tar.gz" | sha256sum -c - && \
+    tar -xzf /tmp/tt.tar.gz --strip-components=1 -C /usr/local/bin && rm /tmp/tt.tar.gz && \
     chmod +x /usr/local/bin/trusttunnel_client
 EOF
 then

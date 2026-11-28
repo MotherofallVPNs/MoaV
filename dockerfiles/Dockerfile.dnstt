@@ -13,8 +13,12 @@ RUN apk add --no-cache git
 
 WORKDIR /src
 
-RUN git clone https://www.bamsoftware.com/git/dnstt.git . && \
-    git checkout ${DNSTT_VERSION}
+# The tag must resolve to the commit pinned in dockerfiles/checksums/
+RUN --mount=type=bind,source=dockerfiles/fetch-verified.sh,target=/pins/fetch-verified.sh \
+    --mount=type=bind,source=dockerfiles/checksums/dnstt.commit,target=/pins/dnstt.commit \
+    git clone https://www.bamsoftware.com/git/dnstt.git . && \
+    git checkout ${DNSTT_VERSION} && \
+    sh /pins/fetch-verified.sh commit /pins/dnstt.commit "${DNSTT_VERSION}" .
 
 RUN --mount=type=cache,target=/go/pkg/mod \
     --mount=type=cache,target=/root/.cache/go-build \

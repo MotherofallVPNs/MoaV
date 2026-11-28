@@ -26,15 +26,20 @@ RUN addgroup -S moav && adduser -S moav -G moav
 
 # Architecture mapping and binary download
 # telemt releases use: x86_64, aarch64
-RUN case "${TARGETARCH:-amd64}" in \
+# The tarball is checked against the sha256 pinned in dockerfiles/checksums/
+RUN --mount=type=bind,source=dockerfiles/fetch-verified.sh,target=/pins/fetch-verified.sh \
+    --mount=type=bind,source=dockerfiles/checksums/telemt.sha256,target=/pins/telemt.sha256 \
+    case "${TARGETARCH:-amd64}" in \
         amd64) ARCH="x86_64" ;; \
         arm64) ARCH="aarch64" ;; \
         *) ARCH="x86_64" ;; \
     esac && \
     echo "Downloading telemt v${TELEMT_VERSION} for ${ARCH} (musl)..." && \
-    wget -qO- \
-    "https://github.com/telemt/telemt/releases/download/${TELEMT_VERSION}/telemt-${ARCH}-linux-musl.tar.gz" | \
-    tar xz -C /usr/local/bin/ && \
+    sh /pins/fetch-verified.sh fetch /pins/telemt.sha256 "${TELEMT_VERSION}" \
+    "https://github.com/telemt/telemt/releases/download/${TELEMT_VERSION}/telemt-${ARCH}-linux-musl.tar.gz" \
+    /tmp/telemt.tar.gz && \
+    tar xzf /tmp/telemt.tar.gz -C /usr/local/bin/ && \
+    rm -f /tmp/telemt.tar.gz && \
     chmod +x /usr/local/bin/telemt && \
     echo "telemt v${TELEMT_VERSION} installed (${ARCH}-musl)" || \
     { echo "telemt: download failed"; exit 1; }

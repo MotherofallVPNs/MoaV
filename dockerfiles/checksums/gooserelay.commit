@@ -1,0 +1,3 @@
+# gooserelay tags (https://github.com/kianmhz/GooseRelayVPN.git): <commit>  <tag>
+# Checked by dockerfiles/fetch-verified.sh; see docs/devdocs/CHECKSUMS.md
+ec72d79c056f9b866ead5bfa2fdaa32381956bdb  v1.7.1

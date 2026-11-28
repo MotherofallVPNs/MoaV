@@ -1,0 +1,4 @@
+# conduit release assets: <sha256>  <version>/<asset>
+# Checked by dockerfiles/fetch-verified.sh; see docs/devdocs/CHECKSUMS.md
+c7807eab4228ce52baad1f5b8be76c95e89448e2575bed51410c433bec7eb7ca  2.1.0/conduit-linux-amd64
+41d33d3a7c6288a4ae62c17f01d0667034d8757c26259e338a22544701528227  2.1.0/conduit-linux-arm64

@@ -1,0 +1,3 @@
+# xray tags (https://github.com/XTLS/Xray-core.git): <commit>  <tag>
+# Checked by dockerfiles/fetch-verified.sh; see docs/devdocs/CHECKSUMS.md
+676eaf66f8f05d4d558ee7a74b4736623d3feeb9  v26.11.9

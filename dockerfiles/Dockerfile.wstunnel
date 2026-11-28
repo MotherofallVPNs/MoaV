@@ -18,7 +18,12 @@ WORKDIR /app
 
 # Download pre-built binary based on architecture
 # Format: wstunnel_VERSION_linux_ARCH.tar.gz where ARCH is amd64 or arm64
-RUN curl -L -o wstunnel.tar.gz "https://github.com/erebe/wstunnel/releases/download/v${WSTUNNEL_VERSION}/wstunnel_${WSTUNNEL_VERSION}_linux_${TARGETARCH}.tar.gz" && \
+# Checked against the sha256 pinned in dockerfiles/checksums/
+RUN --mount=type=bind,source=dockerfiles/fetch-verified.sh,target=/pins/fetch-verified.sh \
+    --mount=type=bind,source=dockerfiles/checksums/wstunnel.sha256,target=/pins/wstunnel.sha256 \
+    sh /pins/fetch-verified.sh fetch /pins/wstunnel.sha256 "${WSTUNNEL_VERSION}" \
+        "https://github.com/erebe/wstunnel/releases/download/v${WSTUNNEL_VERSION}/wstunnel_${WSTUNNEL_VERSION}_linux_${TARGETARCH}.tar.gz" \
+        wstunnel.tar.gz && \
     tar -xzf wstunnel.tar.gz && \
     chmod +x wstunnel && \
     rm wstunnel.tar.gz

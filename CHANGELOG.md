@@ -7,6 +7,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Security
+- **Every downloaded build artifact is checked against a pinned SHA256.** Until now only Slipstream and MasterDNS verified what they downloaded. The image builds for sing-box, the bootstrap and client images, Xray, wstunnel, TrustTunnel and its client, Psiphon Conduit, telemt, the AmneziaWG tools and the locally built monitoring stack (Prometheus, Grafana, node_exporter, cAdvisor) now check each release asset against a hash kept in `dockerfiles/checksums/`, and the build stops on a mismatch. The source builds (AmneziaWG, dnstt, GooseRelay and the Xray fallback) check that the release tag still points at the pinned commit. In the client image a failed check now stops the build for the optional tools too; before, any failure there was reported as "download failed (optional)". **A version without a pin does not build:** if a build stops with `No pinned SHA256 for ...`, set that version in `.env` back to the value in `.env.example` (`moav update` offers this for the protocol components; the monitoring versions are edited by hand).
+
+### Internal
+- `scripts/update-checksums.sh` adds the pins for the versions in `.env.example` (`--check` runs offline in CI, `--verify` re-downloads and compares). A version bump needs it run once; see `docs/devdocs/CHECKSUMS.md`.
+
+### Testing
+- `tests/checksums-test.sh`: every version in `.env.example` is pinned, no Dockerfile downloads or clones around the check, and the helper fails on a mismatch, a missing pin and a moved tag. The sing-box binary used by `tests/singbox-check-test.sh` and the client used by `tests/trusttunnel-interop-test.sh` go through the same pins.
+
 ## [2.5.1] - 2026-11-25
 
 Patch release. An update run from a session with a restrictive umask (the MoaV Deploy app) no longer crash-loops the containers that do not run as root, `moav apply` makes an update live in one unattended command, and Grafana moves to 13.3.2, an upstream security release. No breaking changes and no re-bootstrap: keys, users and certificates are untouched.

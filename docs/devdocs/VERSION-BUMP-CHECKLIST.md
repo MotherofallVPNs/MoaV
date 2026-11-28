@@ -94,9 +94,12 @@ If any component versions were bumped in this release, verify they are consisten
 
 Pattern: `.env.example` is the source, `docker-compose.yml` passes as build arg with fallback default, `Dockerfile` has `ARG` with same fallback default.
 
+- [ ] Run `scripts/update-checksums.sh` and commit the new lines in `dockerfiles/checksums/`. Every download is checked against a pinned SHA256 (git tags against a pinned commit), so a bumped version does not build without them. See [CHECKSUMS.md](CHECKSUMS.md).
+
 Renovate (`.github/renovate.json`) opens grouped PRs against `dev` that update all three places together, plus the
 pinned `image:tag@sha256` defaults in `docker-compose.yml`. Review the upstream notes before merging. New components
-need a matching `customManagers` entry there, or Renovate won't see them.
+need a matching `customManagers` entry there, or Renovate won't see them. Renovate does not update the checksum pins:
+CI fails on its PR until `scripts/update-checksums.sh` is run on that branch.
 
 ---
 
