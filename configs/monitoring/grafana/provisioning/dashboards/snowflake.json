@@ -17,7 +17,8 @@
       "fieldConfig": {
         "defaults": {
           "color": {
-            "mode": "thresholds"
+            "mode": "fixed",
+            "fixedColor": "green"
           },
           "mappings": [],
           "thresholds": {
@@ -26,31 +27,24 @@
               {
                 "color": "green",
                 "value": null
-              },
-              {
-                "color": "yellow",
-                "value": 100
-              },
-              {
-                "color": "red",
-                "value": 1000
               }
             ]
           },
-          "noValue": "0"
+          "noValue": "0",
+          "unit": "locale"
         },
         "overrides": []
       },
       "gridPos": {
         "h": 4,
-        "w": 6,
+        "w": 5,
         "x": 0,
         "y": 0
       },
       "id": 1,
       "options": {
         "colorMode": "value",
-        "graphMode": "area",
+        "graphMode": "none",
         "justifyMode": "auto",
         "orientation": "auto",
         "reduceOptions": {
@@ -74,15 +68,76 @@
           "refId": "A"
         }
       ],
-      "title": "People Served",
+      "title": "Connections Served (all time)",
       "type": "stat",
-      "description": "Connections completed in the selected time range. Counted with max_over_time, not increase: these tick once per completed connection and then sit flat, and increase() can only see growth from a previous sample, so every country's FIRST connection was invisible. Measured on a live proxy, increase saw 2 countries where max_over_time saw 7. Trade-off: if the container restarts mid-window this shows the larger run rather than the sum. snowflake counts a connection only when it ENDS, so a long-lived client relaying right now contributes nothing here until it disconnects \u2014 this can read 0 while Relay Throughput is busy."
+      "description": "Client connections completed since this proxy was first installed. Read from the proxy's persistent log by snowflake-exporter, so it survives restarts and ignores the time picker. A connection is counted when it ends, so a client relaying right now is not in the number yet. These are connections, not people: one person reconnecting counts each time."
+    },
+    {
+      "id": 17,
+      "type": "stat",
+      "title": "Connections (selected range)",
+      "description": "Client connections completed in the selected time range; the country panels below break this same number down. Orange 0 over a day or more means the proxy is up but being handed no clients. A connection is counted when it ends, so a client relaying right now is not in the number yet. These are connections, not people: one person reconnecting counts each time.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "locale",
+          "color": {
+            "mode": "thresholds"
+          },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "orange",
+                "value": null
+              },
+              {
+                "color": "green",
+                "value": 1
+              }
+            ]
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "colorMode": "value",
+        "graphMode": "none",
+        "textMode": "auto"
+      },
+      "targets": [
+        {
+          "expr": "round(sum(increase(moav_snowflake_completed_connections_total[$__range])))",
+          "refId": "A",
+          "instant": true,
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          }
+        }
+      ],
+      "gridPos": {
+        "h": 4,
+        "w": 5,
+        "x": 5,
+        "y": 0
+      }
     },
     {
       "id": 14,
       "type": "stat",
       "title": "Countries Reached",
-      "description": "Countries with at least one completed connection in the selected time range. '??' counts as one: the client IP was not in the geoip database. Counted with max_over_time, not increase: these tick once per completed connection and then sit flat, and increase() can only see growth from a previous sample, so every country's FIRST connection was invisible. Measured on a live proxy, increase saw 2 countries where max_over_time saw 7. Trade-off: if the container restarts mid-window this shows the larger run rather than the sum.",
+      "description": "Countries with at least one completed connection in the selected time range. Clients the geoip database could not place are not counted as a country. A proxy restart inside the range is summed across rather than dropped; a country with only a connection or two on each side of the restart can come out one or two short.",
       "datasource": {
         "type": "prometheus",
         "uid": "prometheus"
@@ -112,7 +167,7 @@
       },
       "targets": [
         {
-          "expr": "count(sum by (country) (max_over_time(tor_snowflake_proxy_connections_total[$__range])) > 0)",
+          "expr": "count(sum by (country) ((floor(increase(tor_snowflake_proxy_connections_total{country!=\"??\"}[$__range])) + (min_over_time(tor_snowflake_proxy_connections_total{country!=\"??\"}[$__range]) unless last_over_time(tor_snowflake_proxy_connections_total{country!=\"??\"}[5m] offset $__range))) or floor(increase(tor_snowflake_proxy_connections_total{country!=\"??\"}[$__range])) or (max_over_time(tor_snowflake_proxy_connections_total{country!=\"??\"}[$__range]) unless last_over_time(tor_snowflake_proxy_connections_total{country!=\"??\"}[5m] offset $__range))) > 0)",
           "refId": "A",
           "instant": true,
           "datasource": {
@@ -123,16 +178,16 @@
       ],
       "gridPos": {
         "h": 4,
-        "w": 6,
-        "x": 6,
+        "w": 5,
+        "x": 10,
         "y": 0
       }
     },
     {
       "id": 15,
       "type": "gauge",
-      "title": "Rendezvous Success Rate",
-      "description": "Share of rendezvous attempts in the selected time range that produced a connection. A low number is normal: most attempts are clients that never come back, not failures on this proxy. Counted with max_over_time, not increase: these tick once per completed connection and then sit flat, and increase() can only see growth from a previous sample, so every country's FIRST connection was invisible. Measured on a live proxy, increase saw 2 countries where max_over_time saw 7. Trade-off: if the container restarts mid-window this shows the larger run rather than the sum.",
+      "title": "Connection Success Rate",
+      "description": "Of the clients the broker matched to this proxy in the selected time range, the share that went on to complete a connection: completed / (completed + failed). Rendezvous had already succeeded for every one of them. A failure is a client that never opened its data channel within 20 seconds, usually its NAT or censorship rather than this proxy, so a low figure is expected.",
       "datasource": {
         "type": "prometheus",
         "uid": "prometheus"
@@ -155,7 +210,8 @@
               }
             ]
           },
-          "noValue": "0"
+          "noValue": "n/a",
+          "decimals": 1
         },
         "overrides": []
       },
@@ -172,7 +228,7 @@
       },
       "targets": [
         {
-          "expr": "100 * sum(max_over_time(tor_snowflake_proxy_connections_total[$__range])) / (sum(max_over_time(tor_snowflake_proxy_connections_total[$__range])) + sum(max_over_time(tor_snowflake_proxy_connection_timeouts_total[$__range])))",
+          "expr": "100 * sum(increase(moav_snowflake_completed_connections_total[$__range])) / (sum(increase(moav_snowflake_completed_connections_total[$__range])) + sum(increase(tor_snowflake_proxy_connection_timeouts_total[$__range])) > 0)",
           "refId": "A",
           "instant": true,
           "datasource": {
@@ -183,8 +239,8 @@
       ],
       "gridPos": {
         "h": 4,
-        "w": 6,
-        "x": 12,
+        "w": 5,
+        "x": 15,
         "y": 0
       }
     },
@@ -192,7 +248,7 @@
       "id": 16,
       "type": "stat",
       "title": "Proxy Uptime",
-      "description": "Every 'Total' on this dashboard is measured since this moment: the counters live in the proxy process and restart with it.",
+      "description": "Time since the proxy process last started. Its live counters restart with it; the range-scoped panels sum across a restart and the all-time and 14-day tiles come from the persistent log, so none of them fall to zero.",
       "datasource": {
         "type": "prometheus",
         "uid": "prometheus"
@@ -232,8 +288,8 @@
       ],
       "gridPos": {
         "h": 4,
-        "w": 6,
-        "x": 18,
+        "w": 4,
+        "x": 20,
         "y": 0
       }
     },
@@ -271,7 +327,7 @@
       "id": 2,
       "options": {
         "colorMode": "value",
-        "graphMode": "area",
+        "graphMode": "none",
         "justifyMode": "auto",
         "orientation": "auto",
         "reduceOptions": {
@@ -302,8 +358,8 @@
     {
       "id": 12,
       "type": "stat",
-      "title": "Downloaded",
-      "description": "Relayed to clients in the selected time range.",
+      "title": "Downloaded (all time)",
+      "description": "Relayed to clients since this proxy was first installed. Read from the proxy's persistent log by snowflake-exporter, so it survives restarts and ignores the time picker.",
       "datasource": {
         "type": "prometheus",
         "uid": "prometheus"
@@ -328,7 +384,7 @@
           "values": false
         },
         "colorMode": "value",
-        "graphMode": "area",
+        "graphMode": "none",
         "textMode": "auto"
       },
       "targets": [
@@ -383,7 +439,7 @@
       "id": 3,
       "options": {
         "colorMode": "value",
-        "graphMode": "area",
+        "graphMode": "none",
         "justifyMode": "auto",
         "orientation": "auto",
         "reduceOptions": {
@@ -414,8 +470,8 @@
     {
       "id": 13,
       "type": "stat",
-      "title": "Uploaded",
-      "description": "Relayed from clients in the selected time range.",
+      "title": "Uploaded (all time)",
+      "description": "Relayed from clients since this proxy was first installed. Read from the proxy's persistent log by snowflake-exporter, so it survives restarts and ignores the time picker.",
       "datasource": {
         "type": "prometheus",
         "uid": "prometheus"
@@ -440,7 +496,7 @@
           "values": false
         },
         "colorMode": "value",
-        "graphMode": "area",
+        "graphMode": "none",
         "textMode": "auto"
       },
       "targets": [
@@ -578,7 +634,7 @@
             "uid": "prometheus"
           },
           "expr": "rate(tor_snowflake_proxy_traffic_inbound_bytes_total[$__rate_interval]) * 1024",
-          "legendFormat": "to client",
+          "legendFormat": "Download",
           "refId": "A"
         },
         {
@@ -587,12 +643,13 @@
             "uid": "prometheus"
           },
           "expr": "rate(tor_snowflake_proxy_traffic_outbound_bytes_total[$__rate_interval]) * 1024",
-          "legendFormat": "from client",
+          "legendFormat": "Upload",
           "refId": "B"
         }
       ],
       "title": "Relay Throughput",
-      "type": "timeseries"
+      "type": "timeseries",
+      "description": "Live relay rate in bytes per second (multiply by 8 for bits). Download is traffic sent to clients, Upload is traffic received from them."
     },
     {
       "datasource": {
@@ -645,9 +702,41 @@
             ]
           },
           "unit": "short",
-          "min": 0
+          "min": 0,
+          "decimals": 0
         },
-        "overrides": []
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Completed"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "fixedColor": "green",
+                  "mode": "fixed"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Failed"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "fixedColor": "#9aa0a6",
+                  "mode": "fixed"
+                }
+              }
+            ]
+          }
+        ]
       },
       "gridPos": {
         "h": 8,
@@ -679,20 +768,29 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "sum(moav_snowflake_completed_connections_total)",
-          "legendFormat": "connections/hour",
+          "expr": "sum(increase(moav_snowflake_completed_connections_total[1h]))",
+          "legendFormat": "Completed",
           "refId": "A"
+        },
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "sum(increase(tor_snowflake_proxy_connection_timeouts_total[1h]))",
+          "legendFormat": "Failed",
+          "refId": "B"
         }
       ],
-      "title": "Connections Served",
+      "title": "Connections per Hour",
       "type": "timeseries",
-      "description": "Running total of completed connections across the selected range. Counted with max_over_time, not increase: these tick once per completed connection and then sit flat, and increase() can only see growth from a previous sample, so every country's FIRST connection was invisible. Measured on a live proxy, increase saw 2 countries where max_over_time saw 7. Trade-off: if the container restarts mid-window this shows the larger run rather than the sum. snowflake counts a connection only when it ENDS, so a long-lived client relaying right now contributes nothing here until it disconnects \u2014 this can read 0 while Relay Throughput is busy."
+      "description": "Rolling 60-minute counts. Completed: clients that connected and finished, from the proxy's persistent log. Failed: the broker matched a client to this proxy but the client never opened its data channel within 20 seconds, usually its NAT or censorship rather than this proxy. A long flat zero in Completed means the proxy is up but serving nobody."
     },
     {
       "id": 10,
       "type": "piechart",
-      "title": "Share of Users by Country",
-      "description": "Connections completed in the selected time range, by the country of the client IP. Matches the chart beside it. Counted with max_over_time, not increase: these tick once per completed connection and then sit flat, and increase() can only see growth from a previous sample, so every country's FIRST connection was invisible. Measured on a live proxy, increase saw 2 countries where max_over_time saw 7. Trade-off: if the container restarts mid-window this shows the larger run rather than the sum. snowflake counts a connection only when it ENDS, so a long-lived client relaying right now contributes nothing here until it disconnects \u2014 this can read 0 while Relay Throughput is busy.",
+      "title": "Share of Connections by Country",
+      "description": "Connections completed in the selected time range, by the country of the client's address. Unknown is a client the geoip database could not place; it stays in the chart so the other shares are not inflated. A connection is counted when it ends, so a client relaying right now is not in the number yet. These are connections, not people: one person reconnecting counts each time. A proxy restart inside the range is summed across rather than dropped; a country with only a connection or two on each side of the restart can come out one or two short.",
       "datasource": {
         "type": "prometheus",
         "uid": "prometheus"
@@ -1137,6 +1235,21 @@
                 }
               }
             ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Unknown"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#5a5a5a"
+                }
+              }
+            ]
           }
         ]
       },
@@ -1168,7 +1281,7 @@
       },
       "targets": [
         {
-          "expr": "sum by (country) (max_over_time(tor_snowflake_proxy_connections_total[$__range])) > 0",
+          "expr": "sort_desc(label_replace(sum by (country) ((floor(increase(tor_snowflake_proxy_connections_total[$__range])) + (min_over_time(tor_snowflake_proxy_connections_total[$__range]) unless last_over_time(tor_snowflake_proxy_connections_total[5m] offset $__range))) or floor(increase(tor_snowflake_proxy_connections_total[$__range])) or (max_over_time(tor_snowflake_proxy_connections_total[$__range]) unless last_over_time(tor_snowflake_proxy_connections_total[5m] offset $__range))) > 0, \"country\", \"Unknown\", \"country\", \"[?]{2}\"))",
           "legendFormat": "{{country}}",
           "refId": "A",
           "instant": true,
@@ -1182,8 +1295,8 @@
     {
       "id": 11,
       "type": "timeseries",
-      "title": "Users Served by Country over Time",
-      "description": "Running total per country across the selected range, so the right-hand edge matches the pie beside it. Sampled over $__rate_interval, which Grafana keeps at or above the scrape interval \u2014 a shorter window would fall between scrapes and draw gaps.",
+      "title": "Connections by Country over Time",
+      "description": "Connections completed in each interval, by country. The bars add up to the pie beside it, give or take the intervals at the two edges of the range (the newest one is still filling). The interval follows the time range, about 20 minutes on a 24-hour view. Countries with nothing in the range are hidden. A proxy restart costs at most part of one interval.",
       "datasource": {
         "type": "prometheus",
         "uid": "prometheus"
@@ -1199,34 +1312,499 @@
           "unit": "short",
           "min": 0,
           "custom": {
-            "fillOpacity": 25,
+            "fillOpacity": 80,
             "showPoints": "never",
-            "lineWidth": 1,
+            "lineWidth": 0,
             "stacking": {
               "mode": "normal",
               "group": "A"
-            }
+            },
+            "drawStyle": "bars",
+            "axisLabel": "connections per interval"
           },
           "color": {
             "mode": "palette-classic-by-name"
-          }
+          },
+          "decimals": 0
         },
-        "overrides": []
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "IR"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#e6194B"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "RU"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#3cb44b"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "US"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#4363d8"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "DE"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#f58231"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "GB"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#911eb4"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "FR"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#42d4f4"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "NL"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#f032e6"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "CA"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#bfef45"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "IN"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#fabed4"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "TR"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#469990"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "CN"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#dcbeff"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "SE"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#9A6324"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "FI"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#800000"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "PL"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#aaffc3"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "UA"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#808000"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "IT"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#ffd8b1"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "ES"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#000075"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "JP"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#a9a9a9"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "SG"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#ffe119"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "HK"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#e6beff"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "AE"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#66c2a5"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "AZ"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#fc8d62"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "KZ"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#8da0cb"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "TW"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#e78ac3"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "unknown"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#5a5a5a"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "??"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#5a5a5a"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "XX"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#5a5a5a"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "other"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#9aa0a6"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Unknown"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#5a5a5a"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byValue",
+              "options": {
+                "reducer": "allIsZero",
+                "op": "gte",
+                "value": 0
+              }
+            },
+            "properties": [
+              {
+                "id": "custom.hideFrom",
+                "value": {
+                  "legend": true,
+                  "tooltip": true,
+                  "viz": true
+                }
+              }
+            ]
+          }
+        ]
       },
       "options": {
         "legend": {
-          "displayMode": "list",
-          "placement": "bottom",
-          "showLegend": true
+          "displayMode": "table",
+          "placement": "right",
+          "showLegend": true,
+          "calcs": [
+            "sum"
+          ],
+          "sortBy": "Total",
+          "sortDesc": true
         },
         "tooltip": {
           "mode": "multi",
-          "sort": "desc"
+          "sort": "desc",
+          "hideZeros": true
         }
       },
       "targets": [
         {
-          "expr": "sum by (country) (max_over_time(tor_snowflake_proxy_connections_total[$__rate_interval]))",
+          "expr": "label_replace(sum by (country) ((max_over_time(tor_snowflake_proxy_connections_total[$__interval]) - last_over_time(tor_snowflake_proxy_connections_total[5m] offset $__interval) >= 0) or max_over_time(tor_snowflake_proxy_connections_total[$__interval])), \"country\", \"Unknown\", \"country\", \"[?]{2}\")",
           "legendFormat": "{{country}}",
           "refId": "A",
           "datasource": {
@@ -1234,45 +1812,9 @@
             "uid": "prometheus"
           }
         }
-      ]
-    },
-    {
-      "id": 9,
-      "type": "timeseries",
-      "title": "Failed Connections (per hour)",
-      "description": "Rendezvous succeeded but the data channel never opened. Often the client's NAT or censorship, not this proxy.",
-      "datasource": {
-        "type": "prometheus",
-        "uid": "prometheus"
-      },
-      "gridPos": {
-        "h": 8,
-        "w": 12,
-        "x": 0,
-        "y": 25
-      },
-      "fieldConfig": {
-        "defaults": {
-          "unit": "short",
-          "min": 0,
-          "color": {
-            "mode": "fixed",
-            "fixedColor": "red"
-          }
-        },
-        "overrides": []
-      },
-      "targets": [
-        {
-          "expr": "increase(tor_snowflake_proxy_connection_timeouts_total[1h])",
-          "legendFormat": "failed/hour",
-          "refId": "A",
-          "datasource": {
-            "type": "prometheus",
-            "uid": "prometheus"
-          }
-        }
-      ]
+      ],
+      "interval": "1m",
+      "maxDataPoints": 80
     },
     {
       "datasource": {
@@ -1328,12 +1870,43 @@
           "min": 0,
           "noValue": "0"
         },
-        "overrides": []
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Download"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "fixedColor": "blue",
+                  "mode": "fixed"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Upload"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "fixedColor": "green",
+                  "mode": "fixed"
+                }
+              }
+            ]
+          }
+        ]
       },
       "gridPos": {
         "h": 8,
-        "w": 12,
-        "x": 12,
+        "w": 24,
+        "x": 0,
         "y": 25
       },
       "id": 7,
@@ -1360,14 +1933,23 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "sum(increase(tor_snowflake_proxy_traffic_inbound_bytes_total[1h])) * 1024 + sum(increase(tor_snowflake_proxy_traffic_outbound_bytes_total[1h])) * 1024",
-          "legendFormat": "donated",
+          "expr": "sum(increase(tor_snowflake_proxy_traffic_inbound_bytes_total[1h])) * 1024",
+          "legendFormat": "Download",
           "refId": "A"
+        },
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "sum(increase(tor_snowflake_proxy_traffic_outbound_bytes_total[1h])) * 1024",
+          "legendFormat": "Upload",
+          "refId": "B"
         }
       ],
       "title": "Bandwidth Donated (per hour)",
       "type": "timeseries",
-      "description": "Bytes relayed each hour, both directions, from the proxy's live metrics. Zero when the proxy is idle; it fills in as traffic flows. Hours before the current proxy session are not retained here — the lifetime and 14-day tiles above carry the totals."
+      "description": "Bytes relayed over the preceding 60 minutes, by direction. Rolling, so neighbouring points overlap. From the proxy's live counters; a restart is absorbed and does not zero or spike the line. The all-time and 14-day tiles carry the totals."
     }
   ],
   "refresh": "30s",

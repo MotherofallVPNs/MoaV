@@ -168,6 +168,8 @@ jobs:
         run: bash tests/doctor-cdn-test.sh
       - name: snowflake native metrics + dashboard (#183)
         run: bash tests/snowflake-metrics-test.sh
+      - name: snowflake per-country queries on real promtool (pinned version)
+        run: bash tests/snowflake-country-promql-test.sh
       - name: admin TLS enforcement
         run: bash tests/admin-tls-test.sh
       - name: admin IP whitelist (CIDR) unit test

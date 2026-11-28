@@ -7,6 +7,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+- **Snowflake dashboard: the country panels, Countries Reached and the success rate now follow the time picker.** They read `max_over_time()` of the proxy's connection counter, which is its total since the proxy started, so a live proxy showed 1,625 connections from 94 countries on every range from 1 hour to 7 days (the last hour really had 13 from 6). They now count what completed inside the selected range, include a country's first connection, and sum across a proxy restart instead of keeping only the larger run.
+- **Snowflake dashboard: "Connections Served" was the lifetime counter drawn as a flat line and labelled connections/hour.** It is now "Connections per Hour", with completed and failed attempts on one chart ("Failed Connections (per hour)" is folded into it).
+- **Snowflake dashboard: lifetime tiles said they covered the selected range.** "People Served", "Downloaded" and "Uploaded" are lifetime totals from the persistent log; they are now titled "(all time)" and described as such. "People Served" counted connections, not people, and turned red above 1,000; it is "Connections Served (all time)" in a fixed colour.
+- **Snowflake dashboard: Relay Throughput ignored its Download/Upload colours** because the legends were named "to client"/"from client". Download is blue and Upload green on every panel now.
+
+### Changed
+- **Snowflake dashboard: "Rendezvous Success Rate" is now "Connection Success Rate".** The formula was right (completed / (completed + failed)), the name was not: every attempt it counts had already passed rendezvous. A low figure is normal and mostly reflects the client's NAT or censorship.
+- **Snowflake dashboard: the country timeline is per-interval stacked bars** ("Connections by Country over Time") instead of a running total, with the same colours as the pie, a legend sorted by total, and countries with nothing in the range hidden. The geoip-miss bucket `??` is shown as "Unknown" and no longer counts as a country in Countries Reached.
+- **Snowflake dashboard: new "Connections (selected range)" tile**, orange at 0 so a proxy that is up but serving nobody stands out. "Bandwidth Donated (per hour)" is split by direction.
+
+### Testing
+- **`tests/snowflake-country-promql-test.sh`** runs the dashboard's per-country queries through the pinned `promtool` on a synthetic proxy with a restart, a first-seen country, a single connection and a failed scrape at the edge of the range. Both earlier formulas (`increase()` alone, `max_over_time()` over the range) fail it.
+
 ## [2.5.1] - 2026-11-25
 
 Patch release. An update run from a session with a restrictive umask (the MoaV Deploy app) no longer crash-loops the containers that do not run as root, `moav apply` makes an update live in one unattended command, and Grafana moves to 13.3.2, an upstream security release. No breaking changes and no re-bootstrap: keys, users and certificates are untouched.
