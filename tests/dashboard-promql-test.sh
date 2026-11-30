@@ -355,6 +355,147 @@ else
     printf '%s\n' "$res" | sed 's/^/        /' | cut -c1-600
 fi
 
+# --- scenario 4: the MahsaNet board counts donated users, and only them ----------
+# Nothing in sing-box or Xray marks a user as donated; the board joins every
+# per-user series on moav_mahsanet_donated_user (the donations ledger). Traps:
+# the busiest user on the box is NOT donated, a donated user never connected,
+# one user is on both engines, twelve donated users must fold to ten plus Other,
+# and MahsaServer's num_consumed is a gauge that drops when a config is deleted.
+# Second group: no ledger series at all (exporter down, or nothing donated). The
+# donated half must then read empty, never the whole server's traffic.
+python3 - "$DASHDIR" "$work/mahsanet.yml" <<'PY' || { bad "could not build the MahsaNet scenario"; echo "FAILED"; exit 1; }
+import json, os, sys
+D = sys.argv[1]
+d = json.load(open(os.path.join(D, "mahsanet.json")))
+def expr(title, ref="A"):
+    for p in d["panels"]:
+        if p.get("title") == title:
+            for t in p["targets"]:
+                if t["refId"] == ref:
+                    return (t["expr"].replace("$__rate_interval", "5m").replace("$__range", "60m")
+                            .replace("$__interval", "10m"))
+    raise SystemExit("panel not found: %s" % title)
+bars = lambda e: "sum_over_time((%s)[60m:10m])" % e
+
+N = 121
+S = {}
+def counter(name, per_min): S[name] = [per_min * t for t in range(N)]
+def const(name, v): S[name] = [v] * N
+SB = {  # (user, protocol): (up, down) bytes a minute
+    ("mahsa01", "vless/vless-reality-in"): (100, 1000),
+    ("mahsa01", "hysteria2/hysteria2-in"): (10, 300),
+    ("mahsa02", "vless/vless-reality-in"): (50, 500),
+    ("alice", "vless/vless-reality-in"): (400, 4000),      # busiest user on the box, NOT donated
+}
+for i in range(1, 11):                                      # ten small donated users: two fold into Other
+    SB[("k%02d" % i, "vless/vless-reality-in")] = (0, i)
+XR = {"mahsa01": (20, 200), "bob": (700, 7000)}             # bob is not donated
+for (u, p), (up, down) in SB.items():
+    counter('singbox_user_bytes_up{user="%s",protocol="%s"}' % (u, p), up)
+    counter('singbox_user_bytes_down{user="%s",protocol="%s"}' % (u, p), down)
+for u, (up, down) in XR.items():
+    counter('xray_user_upload_bytes{user="%s"}' % u, up)
+    counter('xray_user_download_bytes{user="%s"}' % u, down)
+for p in ("vless/vless-reality-in", "hysteria2/hysteria2-in"):
+    counter('singbox_protocol_bytes_up{protocol="%s"}' % p, sum(v[0] for (u, q), v in SB.items() if q == p))
+    counter('singbox_protocol_bytes_down{protocol="%s"}' % p, sum(v[1] for (u, q), v in SB.items() if q == p))
+counter('xray_inbound_upload_bytes{inbound="vless-xhttp-reality"}', sum(v[0] for v in XR.values()))
+counter('xray_inbound_download_bytes{inbound="vless-xhttp-reality"}', sum(v[1] for v in XR.values()))
+for u, r in (("mahsa01", 2), ("mahsa02", 1), ("alice", 5)):
+    counter('singbox_user_connections{job="singbox-users",user="%s"}' % u, r)
+for u, r in (("mahsa01", 1), ("bob", 3)):
+    counter('xray_user_connections{job="xray-users",user="%s"}' % u, r)
+for u, a in (("mahsa01", 1), ("mahsa02", 0), ("alice", 1)):
+    const('singbox_user_active{job="singbox-users",user="%s"}' % u, a)
+for u, a in (("mahsa01", 1), ("bob", 1)):
+    const('xray_user_active{job="xray-users",user="%s"}' % u, a)
+DONATED = ["mahsa01", "mahsa02", "mahsa03"] + ["k%02d" % i for i in range(1, 11)]   # mahsa03 never connected
+for u in DONATED:
+    const('moav_mahsanet_donated_user{user="%s"}' % u, 1)
+const("moav_mahsanet_ledger_users", len(DONATED))
+const("moav_mahsanet_configured", 1); const("moav_mahsanet_api_up", 1)
+const("moav_mahsanet_exporter_up", 1); const("moav_mahsanet_env_file_stale", 0)
+# num_consumed is a gauge: it climbs 2 a minute, and a config is deleted at t100 (-500).
+S['moav_mahsanet_consumed{protocol="reality"}'] = [1000 + 2 * t - (500 if t >= 100 else 0) for t in range(N)]
+S['moav_mahsanet_consumed{protocol="hysteria2"}'] = [50 + t for t in range(N)]
+const('moav_mahsanet_health_percent_sum{protocol="reality"}', 170); const('moav_mahsanet_health_reported_configs{protocol="reality"}', 2)
+const('moav_mahsanet_health_percent_sum{protocol="hysteria2"}', 90); const('moav_mahsanet_health_reported_configs{protocol="hysteria2"}', 1)
+
+y = json.dumps
+def group(series):
+    g = ["  - interval: 1m", "    input_series:"]
+    for name, vals in series.items():
+        g += ["      - series: %s" % y(name), "        values: %s" % y(" ".join(str(v) for v in vals))]
+    g.append("    promql_expr_test:")
+    return g
+out = ["rule_files: [rules.yml]", "evaluation_interval: 1m", "fuzzy_compare: true", "tests:"] + group(S)
+def case(e, want, at="120m"):
+    out.extend(["      - expr: %s" % y(e), "        eval_time: %s" % at])
+    if want:
+        out.append("        exp_samples:")
+        for labels, val in want:
+            out.extend(["          - labels: %s" % y(labels), "            value: %r" % val])
+
+don_down = 60 * (1000 + 300 + 500 + 200 + sum(range(1, 11)))
+don_up = 60 * (100 + 10 + 50 + 20)
+server = 60 * (sum(a + b for a, b in SB.values()) + sum(a + b for a, b in XR.values()))
+case(expr("Downloaded (range)"), [("{}", don_down)])
+case(expr("Uploaded (range)"), [("{}", don_up)])
+case(expr("Connections (range)"), [("{}", 60 * (2 + 1 + 1))])
+case(expr("Share of sing-box + Xray traffic (range)"), [("{}", 100.0 * (don_down + don_up) / server)])
+case(expr("Active donated users (now)"), [("{}", 1)])
+case(expr("MahsaServer API (now)"), [("{}", 2)])
+user = lambda u, v: ('{user="%s"}' % u, v)
+case(bars(expr("Traffic by donated user")),
+     [user("mahsa01", 60 * (1100 + 310 + 220)), user("mahsa02", 60 * 550)]
+     + [user("k%02d" % i, 60 * i) for i in range(3, 11)] + [user("Other", 60 * 3)])
+case(bars(expr("Connections by donated user")), [user("mahsa01", 180), user("mahsa02", 60)])
+proto = lambda p, v: ('{proto="%s"}' % p, v)
+case(bars(expr("Traffic by protocol, donated users")),
+     [proto("vless-reality", 60 * (1100 + 550 + 55)), proto("hysteria2", 60 * 310), proto("xhttp", 60 * 220)])
+case(expr("Traffic rate, donated users", "B"), [("{}", don_down / 3600.0)])
+case(expr("Donated users (selected range)", "B"),
+     [user("mahsa01", 60 * 1500), user("mahsa02", 60 * 500)] + [user("k%02d" % i, 60 * i) for i in range(1, 11)])
+# num_consumed: only growth counts. increase() would read the deletion as a reset.
+case(expr("Served (selected range)"), [("{}", 11 * 10 + 12 * 5)])
+case(bars(expr("Times served, by protocol")), [('{protocol="reality"}', 5 * 20), ('{protocol="hysteria2"}', 6 * 10)])
+case(expr("Mean health (now)"), [("{}", 260 / 3.0)])
+case(expr("Mean health, by protocol"), [('{protocol="reality"}', 85), ('{protocol="hysteria2"}', 90)])
+
+# The exporter is down or the box never donated: no donated-user series at all.
+# Every panel in the donated half must read empty, never the whole server's traffic.
+out += group({k: v for k, v in S.items() if not k.startswith("moav_mahsanet_")})
+for title in ("Downloaded (range)", "Uploaded (range)", "Connections (range)", "Active donated users (now)",
+              "Share of sing-box + Xray traffic (range)"):
+    case(expr(title), [])
+for title in ("Traffic by donated user", "Connections by donated user", "Traffic by protocol, donated users"):
+    case(bars(expr(title)), [])
+# A key saved while the exporter was running: it still reads the old .env (no key).
+# The status tile must say so instead of "Not configured". With a key that still
+# works the stale flag changes nothing an operator has to act on.
+stale = {"moav_mahsanet_exporter_up": [1] * N, "moav_mahsanet_env_file_stale": [1] * N}
+out += group(dict(stale, moav_mahsanet_configured=[0] * N, moav_mahsanet_api_up=[0] * N))
+case(expr("MahsaServer API (now)"), [("{}", -3)])
+out += group(dict(stale, moav_mahsanet_configured=[1] * N, moav_mahsanet_api_up=[1] * N))
+case(expr("MahsaServer API (now)"), [("{}", -1)])
+# An exporter image from before the flag existed (dashboard updated first).
+out += group({"moav_mahsanet_configured": [1] * N, "moav_mahsanet_api_up": [0] * N, "moav_mahsanet_exporter_up": [1] * N})
+case(expr("MahsaServer API (now)"), [("{}", 1)])
+open(sys.argv[2], "w").write("\n".join(out) + "\n")
+PY
+
+res="$( cd "$work" && "$promtool" test rules mahsanet.yml 2>&1 )"; rc=$?
+if [ "$rc" -eq 0 ]; then
+    ok "MahsaNet: range tiles, rate and share count donated users only, across both engines"
+    ok "MahsaNet: per-user and per-protocol bars add up to the tiles; ten named, the rest in Other"
+    ok "MahsaNet: a deleted config does not inflate times served (num_consumed is a gauge)"
+    ok "MahsaNet: without the ledger series the donated half is empty, not the whole server"
+    ok "MahsaNet: a .env replaced under a running exporter reads 'Restart exporter', not 'Not configured'"
+else
+    bad "a MahsaNet panel returns the wrong numbers:"
+    printf '%s\n' "$res" | sed 's/^/        /' | cut -c1-600
+fi
+
 echo ""
 echo "  passed: $pass   failed: $fail"
 [ "$fail" -eq 0 ] || exit 1

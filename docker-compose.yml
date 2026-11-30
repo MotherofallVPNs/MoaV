@@ -1289,6 +1289,56 @@ services:
       - monitoring
       - all
 
+  # MahsaNet donation exporter - polls the MahsaServer API for the state of the
+  # configs this server donated (active, health, times served) and publishes the
+  # donations ledger as moav_mahsanet_donated_user{user}, which is what lets a
+  # dashboard scope sing-box/xray per-user series to donated users.
+  #
+  # Idle without MAHSANET_API_KEY: it serves the ledger series and
+  # moav_mahsanet_configured 0, and never contacts MahsaServer.
+  mahsanet-exporter:
+    build:
+      context: ./exporters
+      dockerfile: mahsanet/Dockerfile
+    container_name: moav-mahsanet-exporter
+    restart: unless-stopped
+    logging: *default-logging
+    networks:
+      - moav_net
+    volumes:
+      # The API key is read from .env at poll time and is NOT in `environment`
+      # below: compose bakes that into Config.Env, which `docker inspect` prints
+      # (see the admin service). Long syntax so a missing .env is a start error
+      # instead of Docker creating a DIRECTORY named .env in the checkout.
+      - type: bind
+        source: ./.env
+        target: /project/.env
+        read_only: true
+        bind:
+          create_host_path: false
+      - ./outputs:/project/outputs:ro   # the donations ledger lives here
+    environment:
+      - TZ=${TZ:-UTC}
+    expose:
+      - "9106"
+    # outputs/ is owned by the admin uid (2000) with no world bits, and this
+    # root has no DAC_OVERRIDE. Group 2000 reads the ledger through the group
+    # bits; .env (root, 0600) is read as owner. No capability is added.
+    group_add:
+      - "2000"
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    read_only: true
+    tmpfs:
+      - /tmp:rw,noexec,size=10m
+    mem_limit: 64m
+    cpus: 0.25
+    profiles:
+      - monitoring
+      - all
+
   # AmneziaWG Exporter - custom per-peer traffic metrics
   amneziawg-exporter:
     build:

@@ -87,6 +87,18 @@ scrape_configs:
       - targets: ['snowflake-exporter:9105']
     scrape_timeout: 10s
 
+  # MahsaNet donation exporter - what MahsaServer reports for the configs this
+  # server donated (active, health, times served), plus the donations ledger as
+  # moav_mahsanet_donated_user{user}, the series the MahsaNet dashboard joins on
+  # to scope sing-box/xray per-user metrics to donated users.
+  # Always up with the monitoring profile; idle (moav_mahsanet_configured 0)
+  # until MAHSANET_API_KEY is set. MahsaServer is polled every 5 minutes, so a
+  # faster scrape adds nothing.
+  - job_name: 'mahsanet'
+    static_configs:
+      - targets: ['mahsanet-exporter:9106']
+    scrape_timeout: 10s
+
   # TrustTunnel endpoint - native Prometheus metrics ([metrics] in vpn.toml)
   # NOTE: Only available when running with --profile trusttunnel
   # Aggregate sessions and payload bytes per client protocol, no usernames

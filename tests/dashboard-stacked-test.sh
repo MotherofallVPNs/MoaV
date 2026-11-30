@@ -45,6 +45,10 @@ STACKED = [
     ("xray.json", "Traffic by Protocol", False),
     ("xray.json", "Connections by Country over Time", True),
     ("conduit.json", "Top Regions by ${client_state:text}", True),
+    ("mahsanet.json", "Times served, by protocol", False),
+    ("mahsanet.json", "Connections by donated user", True),
+    ("mahsanet.json", "Traffic by donated user", True),
+    ("mahsanet.json", "Traffic by protocol, donated users", False),
 ]
 missing, style, unfolded, raw, nodesc = [], [], [], [], []
 for fn, title, many in STACKED:
@@ -84,7 +88,7 @@ show("NODESC", nodesc)
 
 # One series per user, country or region is unbounded: it must be capped.
 loose = []
-for fn in ("singbox.json", "xray.json", "conduit.json"):
+for fn in ("singbox.json", "xray.json", "conduit.json", "mahsanet.json"):
     for p in dash[fn]["panels"]:
         if p.get("type") != "timeseries":
             continue
@@ -135,7 +139,7 @@ show("SPLIT", [] if side else ["Client Connections and the regions chart do not 
 
 # --- layout: panels must not overlap or run off the 24-column grid --------------
 clash = []
-for fn in ("singbox.json", "xray.json", "conduit.json"):
+for fn in ("singbox.json", "xray.json", "conduit.json", "mahsanet.json"):
     boxes = [(p.get("title"), p["gridPos"]) for p in dash[fn]["panels"]]
     for i, (ta, ga) in enumerate(boxes):
         if ga["x"] + ga["w"] > 24:

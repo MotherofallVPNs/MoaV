@@ -216,6 +216,16 @@ cmd_donate_mahsanet_setup() {
         info "Recreating admin container to pick up API key..."
         docker compose --profile admin up -d admin 2>/dev/null || true
     fi
+
+    # The MahsaNet exporter reads .env through a single-file bind mount, and
+    # sed -i above replaced the file: the running container still sees the old
+    # copy. A plain restart re-resolves the mount (the key is not in its
+    # environment, so there is nothing to recreate).
+    if docker ps --filter "name=moav-mahsanet-exporter" --filter "status=running" -q 2>/dev/null | grep -q .; then
+        info "Restarting the MahsaNet exporter to pick up API key..."
+        docker restart moav-mahsanet-exporter >/dev/null 2>&1 \
+            || warn "Could not restart it; run: moav restart mahsanet-exporter"
+    fi
 }
 
 cmd_donate_mahsanet_list() {
