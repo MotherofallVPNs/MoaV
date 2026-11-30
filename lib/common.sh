@@ -66,6 +66,10 @@ MOAV_URL_DOCS="https://moav.sh/docs"
 MOAV_URL_TG="https://t.me/motherofallvpns"
 MOAV_URL_X="https://x.com/motherofallvpns"
 MOAV_URL_GH="https://github.com/MotherofallVPNs/MoaV"
+# MoaV Deploy phone app (manage a server from your phone, no CLI). iOS is public
+# TestFlight until the App Store build is approved; keep in sync with docs/deploy.
+MOAV_URL_APP_IOS="https://testflight.apple.com/join/7S972Bwk"
+MOAV_URL_APP_ANDROID="https://play.google.com/store/apps/details?id=org.motherofallvpns.moavdeploy"
 
 # Compact footer: after `moav start` and at the end of `moav status`.
 print_community_links() {

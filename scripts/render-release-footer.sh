@@ -55,9 +55,7 @@ render_pre() {
 
 ---
 
-> **Note:** the install command below fetches the latest **stable** release, not
-> this candidate. To try this build specifically, use the \`git checkout\` steps in
-> the notes above.
+> **Note:** the install command below fetches the latest **stable** release, not this candidate. To try this build specifically, use the \`git checkout\` steps in the notes above.
 PRE
 }
 
@@ -74,6 +72,8 @@ curl -fsSL $MOAV_URL_SITE/install.sh | bash
 
 This will install MoaV to \`/opt/moav\` and guide you through setup.
 
+**Prefer your phone?** Install and manage a server from the **MoaV Deploy** app over SSH, no command line — [iOS (TestFlight)]($MOAV_URL_APP_IOS) · [Android (Google Play)]($MOAV_URL_APP_ANDROID). More in the [MoaV Deploy guide]($MOAV_URL_DOCS/deploy).
+
 ## Documentation
 
 **[${MOAV_URL_DOCS#https://}]($MOAV_URL_DOCS)** — full documentation
@@ -84,9 +84,9 @@ HEAD
     emit_group "Understand it" docs_understand
     emit_group "Help out"      docs_help
     cat <<TAIL
-**Running it with an AI agent?** [llms.txt]($MOAV_URL_SITE/llms.txt) is a compact
-orientation for coding agents; [llms-full.txt]($MOAV_URL_SITE/llms-full.txt) is the
-whole corpus. Both ship as release assets.
+**Other languages:** Quick Start in [فارسی]($MOAV_URL_DOCS/fa/quick-start) · [Русский]($MOAV_URL_DOCS/ru/quick-start).
+
+**Running it with an AI agent?** [llms.txt]($MOAV_URL_SITE/llms.txt) is a compact orientation for coding agents; [llms-full.txt]($MOAV_URL_SITE/llms-full.txt) is the whole corpus. Both ship as release assets.
 
 ## Community
 
@@ -116,12 +116,13 @@ if [[ "$MODE" == "--check" ]]; then
         done
         if [[ "$code" == "200" ]]; then
             printf '  ok    %s\n' "$u"
-        elif [[ "$u" =~ ^https://(github\.com|x\.com|t\.me)/ ]]; then
-            # github.com, x.com and t.me rate-limit unauthenticated CI requests
-            # (and return 404/403/429/503 during load or a GitHub incident). A
-            # failure on these stable hosts is almost always that, not link rot,
-            # so it must not block a release. The docs links below stay strict —
-            # those are the ones that silently rot when a page is renamed.
+        elif [[ "$u" =~ ^https://(github\.com|x\.com|t\.me|testflight\.apple\.com|apps\.apple\.com|play\.google\.com)/ ]]; then
+            # github.com, x.com, t.me and the app stores (TestFlight, App Store,
+            # Google Play) rate-limit unauthenticated CI requests (and return
+            # 404/403/429/503 during load or an incident). A failure on these
+            # stable hosts is almost always that, not link rot, so it must not
+            # block a release. The docs links below stay strict — those are the
+            # ones that silently rot when a page is renamed.
             printf '  warn  %s (HTTP %s) — rate-limit/incident on a stable host, not verified\n' "$u" "$code"
         else
             printf '  FAIL  %s (HTTP %s)\n' "$u" "$code"
