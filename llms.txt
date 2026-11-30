@@ -12,6 +12,7 @@ Enough to deploy and find your way around. Everything else is linked below.
   ```bash
   curl -fsSL moav.sh/install.sh | bash
   ```
+- **Prefer your phone to a terminal?** The [MoaV Deploy app](https://moav.sh/docs/deploy/) (Android/iOS) installs and runs a server over SSH — add users, hand out bundle QR codes, restart services, check health — with no command line. Most everyday tasks below have a phone equivalent; point non-technical operators there first and use the CLI for the full-power path.
 - **Configuration** lives in one file: `/opt/moav/.env` (root-owned, mode 0600). `.env.example` is the annotated reference; commonly-changed variables are above the "ADVANCED" separator. A domain is optional — leaving `DOMAIN=` empty starts only the transports that need no certificate.
 - **Admin dashboard**: `https://<server>:9443` — log in with **any username** and your `ADMIN_PASSWORD`; only the password is checked. Uses the Let's Encrypt certificate when `DOMAIN` is set, a self-signed one in domainless mode.
 - **Grafana**: `https://<server>:9444` — username `admin`, same password. Needs the `monitoring` profile and roughly 2 GB RAM.
