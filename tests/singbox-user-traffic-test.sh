@@ -182,6 +182,34 @@ check("the poller does not count connections for log-attributed users (the taile
       dict(m.user_connections) == {"mahsa01": 1, "bob": 1, "mahsa02": 1}, dict(m.user_connections))
 check("per-connection state is pruned when a connection closes", "a" not in m.conn_user and "a" not in m.conn_user_bytes_seen)
 
+# --- an exporter restart ------------------------------------------------------------
+# The source map is in memory and the tailer starts at the end of the log. After a
+# restart a connection that was already open had no owner, for as long as it lived
+# (seen on sing-box 1.14.6: 4 MB of 6 MB unattributed). The tail of the log is
+# replayed for owners only.
+import tempfile
+logf = os.path.join(tempfile.mkdtemp(), "sing-box.log")
+open(logf, "w").write("\n".join(LOG) + "\n")
+with m.source_lock:
+    m.source_user.clear()
+m.conn_source.clear(); m.conn_user.clear()
+before = dict(m.user_connections)
+used = m.prime_source_users(logf)
+check("a restart relearns who owns the connections already open, from the log on disk",
+      used >= 10 and A("after-restart", "172.26.0.4", "60220") == "mahsa01"
+      and A("after-restart-udp", "172.26.0.7", "40000") == "udp-only", (used, dict(m.source_user)))
+check("replaying the log counts no connection twice", dict(m.user_connections) == before, dict(m.user_connections))
+# Only the end of a large log is read, and the line the seek lands in is dropped.
+old_cap, m.LOG_PRIME_BYTES = m.LOG_PRIME_BYTES, len("\n".join(LOG[-3:])) + 11    # lands inside the 4th line from the end
+with m.source_lock:
+    m.source_user.clear()
+m.conn_source.clear()
+m.prime_source_users(logf)
+check("only the tail of a large log is replayed", ("2001:db8::7", "51000") in m.source_user
+      and ("172.26.0.4", "60220") not in m.source_user, dict(m.source_user))
+m.LOG_PRIME_BYTES = old_cap
+check("a missing log is not an error", m.prime_source_users(logf + ".absent") == 0)
+
 # --- exposition ---------------------------------------------------------------------
 web = HTTPServer(("127.0.0.1", 0), m.MetricsHandler)
 threading.Thread(target=web.serve_forever, daemon=True).start()
@@ -212,6 +240,10 @@ fi
 grep -q '"inbound packet connection" in line' "$EXP" \
     && ok "the tailer passes UDP session lines to the parser" \
     || bad "the tailer filters out 'inbound packet connection' lines"
+# Owners are replayed before the tailer seeks to the end, on every attach.
+awk '/^def tail_singbox_log/ { f=1; next } f && /^def / { f=0 } f && /prime_source_users\(path\)/ { p=NR } f && /SEEK_END/ { e=NR } END { exit !(p && e && p < e) }' "$EXP" \
+    && ok "the tailer replays connection owners before it seeks to the end of the log" \
+    || bad "the tailer does not prime connection owners on attach: an exporter restart orphans open connections"
 
 echo ""
 echo "  passed: $pass   failed: $fail"

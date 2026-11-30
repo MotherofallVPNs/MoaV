@@ -55,6 +55,9 @@ user_bytes_up = defaultdict(int)     # (user, protocol) -> cumulative upload byt
 user_bytes_down = defaultdict(int)   # (user, protocol) -> cumulative download bytes
 source_user = OrderedDict()          # (ip, port) -> user who last connected from it
 SOURCE_USER_CACHE_MAX = 16384
+# How much of the existing log is replayed at start to relearn who owns the
+# connections that are already open (prime_source_users).
+LOG_PRIME_BYTES = max(0, int(os.environ.get("SINGBOX_LOG_PRIME_BYTES", str(8 * 1024 * 1024))))
 source_lock = threading.Lock()       # the tailer writes source_user, the poller reads it
 conn_user = {}                       # Clash connection id -> user, pinned at first match
 conn_user_bytes_seen = {}            # Clash connection id -> (upload, download) credited
@@ -144,11 +147,12 @@ def load_clash_secret():
         print("WARNING: No Clash API secret found — GeoIP country tracking will not work")
 
 
-def parse_log_line(line: str) -> bool:
-    """Count one per-user connection event. True if the line named a user.
+def learn_source_owner(line: str):
+    """The ownership half of a log line: who connected from which ip:port.
 
-    Does not touch protocol_connections: the Clash poller owns that series with a
-    richer label, and counting both would double-count the same events.
+    Counts nothing, so it is safe to replay over a log that was already read
+    (see prime_source_users). Returns (was_a_from_line, source), where source is
+    the (ip, port) of the connection the line belongs to, or None.
     """
     from_match = CONN_FROM_PATTERN.search(line)
     if from_match:
@@ -156,16 +160,28 @@ def parse_log_line(line: str) -> bool:
         conn_source[conn_id] = (from_match.group(2), from_match.group(3))
         while len(conn_source) > CONN_IP_CACHE_MAX:
             conn_source.popitem(last=False)
-        return False
+        return True, None
 
     id_match = CONN_ID_PATTERN.search(line)
     source = conn_source.get(id_match.group(1)) if id_match else None
 
     # Who owns this source address, for per-user traffic. Recorded for TCP and
-    # UDP alike; only the TCP shape below counts as a connection.
+    # UDP alike; only the TCP shape counts as a connection (parse_log_line).
     owner_match = OWNER_PATTERN.search(line)
     if owner_match and source:
         remember_source_user(source[0], source[1], owner_match.group(1))
+    return False, source
+
+
+def parse_log_line(line: str) -> bool:
+    """Count one per-user connection event. True if the line named a user.
+
+    Does not touch protocol_connections: the Clash poller owns that series with a
+    richer label, and counting both would double-count the same events.
+    """
+    was_from, source = learn_source_owner(line)
+    if was_from:
+        return False
 
     user_match = USER_PATTERN.search(line)
     if not user_match:
@@ -194,6 +210,36 @@ def remember_source_user(ip, port, user):
         source_user.move_to_end(key)
         while len(source_user) > SOURCE_USER_CACHE_MAX:
             source_user.popitem(last=False)
+
+
+def prime_source_users(path):
+    """Relearn (ip, port) -> user from the log already on disk. Counts nothing.
+
+    The map lives in memory and the tailer starts at the end of the log, so
+    after an exporter restart every connection that was already open had no
+    owner: its bytes went to the protocol counters and to no user, for as long
+    as it stayed open. A multiplexed connection stays open for hours and logs
+    its user once. Seen against sing-box 1.14.6: 4 MB of 6 MB unattributed after
+    a restart. Replaying the tail of the log restores the owners; connection
+    counts are untouched because only learn_source_owner() runs.
+
+    Bounded: the entrypoint caps the log at 32 MiB, and only the last
+    SINGBOX_LOG_PRIME_BYTES of it are read. Returns the number of lines used.
+    """
+    used = 0
+    try:
+        with open(path, "rb") as fh:
+            size = os.fstat(fh.fileno()).st_size
+            if size > LOG_PRIME_BYTES:
+                fh.seek(size - LOG_PRIME_BYTES)
+                fh.readline()                   # drop the line the seek landed in
+            for raw in fh:
+                if b"inbound connection" in raw or b"inbound packet connection" in raw:
+                    learn_source_owner(raw.decode("utf-8", "replace"))
+                    used += 1
+    except OSError:
+        return 0
+    return used
 
 
 def attribute_connection(conn_id, source_ip, source_port):
@@ -262,12 +308,16 @@ def tail_singbox_log():
                         warned = True
                     time.sleep(5)
                     continue
+                # Owners of connections that are already open, from what the log
+                # still holds. Ownership only: nothing here counts a connection.
+                primed = prime_source_users(path)
                 fh = open(path, "r", errors="replace")
                 st = os.fstat(fh.fileno())
                 inode = st.st_ino
-                fh.seek(0, os.SEEK_END)   # only new events matter
+                fh.seek(0, os.SEEK_END)   # only new events are counted
                 warned = False
-                print(f"Log tailer attached to {path}")
+                print(f"Log tailer attached to {path} "
+                      f"({primed} earlier line(s) replayed for connection owners)")
 
             line = fh.readline()
             if line:
