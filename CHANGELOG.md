@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [2.5.2] - 2026-11-30
+
+Performance and monitoring release. The headline is a server-wide speed cap, found and fixed: on a server that runs Snowflake, `SNOWFLAKE_BANDWIDTH` (default 5 Mbit/s) limited the upload of every protocol on the box, not only Snowflake's, and the cap stayed in place until the next reboot. The limit is now scoped to Snowflake's own traffic and removed when Snowflake stops, and an existing server drops the old cap on its first start after the update; proxy speeds on our own production server rose about 3x. With the same change the Snowflake proxy no longer runs as root on the host network: it runs as an unprivileged user (UID 60999) with no capabilities. sing-box moves to 1.14.6. The Grafana dashboards and their exporters get an accuracy overhaul, so the same bytes read the same on every dashboard and panels follow the time picker or are labelled when they do not, with new byte counters for TrustTunnel and Telegram MTProxy. Nothing to edit in `.env` and no keys, users or certificates change: `moav update`, then `moav apply`.
+
 ### Action required for operators
 - **Monitoring profile: rebuild the exporters and re-render TrustTunnel's config.** `moav apply` does all of it: it rebuilds the Snowflake, Xray, sing-box, WireGuard, AmneziaWG and Telegram exporters, re-renders `configs/trusttunnel/vpn.toml` (new `[metrics]` section), restarts TrustTunnel and recreates Prometheus for its new scrape job. By hand: `moav build snowflake-exporter xray-exporter singbox-exporter wireguard-exporter amneziawg-exporter telemt-exporter`, `moav bootstrap`, `moav restart trusttunnel prometheus`, `moav start`. On its first start the new Snowflake exporter rescales its saved lifetime byte totals from 1024 to 1000 bytes per log KB, so the "(all time)" download and upload tiles step down once by about 2.3%. Connection counts are untouched. Anyone graphing `increase()` over `moav_snowflake_relayed_bytes_total` themselves will see that step as a one-off spike; no shipped panel does.
 - **Running Snowflake? Update and apply to lift a server-wide speed cap.** Until this release `SNOWFLAKE_BANDWIDTH` limited every protocol on the server, not just Snowflake (see Fixed). `moav update`, then `moav apply`, rebuilds the Snowflake image; on its first start the new container removes the old cap by itself. Nothing to edit in `.env`.
@@ -2488,7 +2492,8 @@ TrustTunnel config validity.
 - uTLS fingerprint spoofing (Chrome)
 - Automatic short ID generation for Reality
 
-[Unreleased]: https://github.com/MotherofallVPNs/moav/compare/v2.5.1...HEAD
+[Unreleased]: https://github.com/MotherofallVPNs/moav/compare/v2.5.2...HEAD
+[2.5.2]: https://github.com/MotherofallVPNs/moav/compare/v2.5.1...v2.5.2
 [2.5.1]: https://github.com/MotherofallVPNs/moav/compare/v2.5.0...v2.5.1
 [2.5.0]: https://github.com/MotherofallVPNs/moav/compare/v2.4.0...v2.5.0
 [2.4.0]: https://github.com/MotherofallVPNs/moav/compare/v2.3.1...v2.4.0
