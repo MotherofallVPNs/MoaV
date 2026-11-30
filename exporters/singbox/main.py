@@ -6,6 +6,10 @@ Two sources, because neither alone is enough:
   * Clash API /connections -- protocol, byte counters, source IPs. No user field.
   * sing-box's log -- the only place the username appears. Published to a file by
     the entrypoint so this needs no Docker socket (same as the xray exporter).
+
+Per-user traffic needs both at once: the log names the user and the client's
+source address, the Clash API has the bytes and the same source address. The
+two are joined on (source ip, source port); see attribute_connection().
 """
 
 import re
@@ -36,9 +40,24 @@ active_users = set()  # users seen in last 5 minutes
 protocol_connections = defaultdict(int)  # protocol -> total connections
 country_connections = defaultdict(int)  # country -> total connections
 user_country = {}  # user -> last seen country code
-# connection id -> client IP, from the log line that carries no username.
-conn_source_ip = OrderedDict()
+# connection id -> (client IP, client port), from the log line that carries no
+# username.
+conn_source = OrderedDict()
 CONN_IP_CACHE_MAX = 4096
+
+# Per-user traffic. The Clash API has the bytes but no user; the log has the
+# user but no bytes. Both carry the client's source address and port, so the
+# log maps (ip, port) -> user and the poller credits each open connection's
+# bytes to whoever opened it. Like the per-protocol counters this only sees
+# connections that are open at a poll: one that opens and closes between two
+# polls is counted nowhere.
+user_bytes_up = defaultdict(int)     # (user, protocol) -> cumulative upload bytes
+user_bytes_down = defaultdict(int)   # (user, protocol) -> cumulative download bytes
+source_user = OrderedDict()          # (ip, port) -> user who last connected from it
+SOURCE_USER_CACHE_MAX = 16384
+source_lock = threading.Lock()       # the tailer writes source_user, the poller reads it
+conn_user = {}                       # Clash connection id -> user, pinned at first match
+conn_user_bytes_seen = {}            # Clash connection id -> (upload, download) credited
 
 # Clash reports byte counters per OPEN connection, so accumulate deltas per
 # connection id -- summing raw values would re-count everything still open.
@@ -67,7 +86,13 @@ site_stats = sitestats.SiteStats(
 USER_PATTERN = re.compile(r'\[([^\]]+)\]\s*inbound connection')
 
 # "[3883633974 0ms] inbound/vless[in]: inbound connection from 89.196.4.82:20159"
-CONN_FROM_PATTERN = re.compile(r'\[(\d{4,})\s[^\]]*\].*inbound connection from ([0-9a-fA-F.:]+):\d+')
+# Also the UDP shape ("inbound packet connection from", hysteria2) and a
+# bracketed IPv6 source. Anchored at the end so "process connection from
+# 1.2.3.4:5: EOF" (a teardown) is not read as a new connection.
+CONN_FROM_PATTERN = re.compile(r'\[(\d{4,})\s[^\]]*\].*inbound (?:packet )?connection from \[?([0-9a-fA-F.:]+?)\]?:(\d+)\s*$')
+# The user line of either shape. USER_PATTERN above stays the one that COUNTS a
+# connection (TCP only, as before); this one only says who owns a source address.
+OWNER_PATTERN = re.compile(r'\[([^\]]+)\]\s*inbound (?:packet )?connection to')
 # The same id reappears on the line that names the user.
 CONN_ID_PATTERN = re.compile(r'\[(\d{4,})\s[^\]]*\]')
 
@@ -127,11 +152,20 @@ def parse_log_line(line: str) -> bool:
     """
     from_match = CONN_FROM_PATTERN.search(line)
     if from_match:
-        conn_id, ip = from_match.group(1), from_match.group(2)
-        conn_source_ip[conn_id] = ip
-        while len(conn_source_ip) > CONN_IP_CACHE_MAX:
-            conn_source_ip.popitem(last=False)
+        conn_id = from_match.group(1)
+        conn_source[conn_id] = (from_match.group(2), from_match.group(3))
+        while len(conn_source) > CONN_IP_CACHE_MAX:
+            conn_source.popitem(last=False)
         return False
+
+    id_match = CONN_ID_PATTERN.search(line)
+    source = conn_source.get(id_match.group(1)) if id_match else None
+
+    # Who owns this source address, for per-user traffic. Recorded for TCP and
+    # UDP alike; only the TCP shape below counts as a connection.
+    owner_match = OWNER_PATTERN.search(line)
+    if owner_match and source:
+        remember_source_user(source[0], source[1], owner_match.group(1))
 
     user_match = USER_PATTERN.search(line)
     if not user_match:
@@ -140,8 +174,7 @@ def parse_log_line(line: str) -> bool:
     username = user_match.group(1)
     now = time.time()
 
-    id_match = CONN_ID_PATTERN.search(line)
-    ip = conn_source_ip.get(id_match.group(1), "") if id_match else ""
+    ip = source[0] if source else ""
     country = geoip.lookup(ip) if ip else ""
 
     with metrics_lock:
@@ -151,6 +184,63 @@ def parse_log_line(line: str) -> bool:
             user_country[username] = country
 
     return True
+
+
+def remember_source_user(ip, port, user):
+    """Record that `user` connected from ip:port (from the log)."""
+    key = (str(ip), str(port))
+    with source_lock:
+        source_user[key] = user
+        source_user.move_to_end(key)
+        while len(source_user) > SOURCE_USER_CACHE_MAX:
+            source_user.popitem(last=False)
+
+
+def attribute_connection(conn_id, source_ip, source_port):
+    """The user who owns a Clash connection, or "" when the log has not said.
+
+    A match is pinned to the connection id: a source port is reused once its
+    connection has closed, and a later user on the same address must not inherit
+    a connection that is still open. No match is not pinned, so a connection the
+    poller meets before the tailer has read its log line is retried next poll.
+    """
+    user = conn_user.get(conn_id)
+    if user:
+        return user
+    if not source_ip or source_port in (None, ""):
+        return ""
+    key = (str(source_ip), str(source_port))
+    with source_lock:
+        user = source_user.get(key, "")
+        if user:
+            # Still in use: a multiplexed connection opens new streams for hours
+            # from one source address and logs the user only once, on the outer
+            # connection. Keep it from ageing out of the cache meanwhile.
+            source_user.move_to_end(key)
+    if user and conn_id:
+        conn_user[conn_id] = user
+    return user
+
+
+def credit_user_bytes(conn_id, user, up, down):
+    """Bytes this connection moved since it was last credited to `user`.
+
+    Tracked apart from the per-protocol accounting: a connection attributed on
+    its second poll is credited from zero, not from where the first poll left
+    it, so nothing it carried while unattributed is lost.
+    """
+    prev_up, prev_down = conn_user_bytes_seen.get(conn_id, (0, 0))
+    d_up = up - prev_up if up >= prev_up else up
+    d_down = down - prev_down if down >= prev_down else down
+    conn_user_bytes_seen[conn_id] = (up, down)
+    return d_up, d_down
+
+
+def forget_closed_connections(current_ids):
+    """Drop per-connection user state for connections that are gone."""
+    for store in (conn_user, conn_user_bytes_seen):
+        for gone in [cid for cid in store if cid not in current_ids]:
+            del store[gone]
 
 
 def tail_singbox_log():
@@ -181,7 +271,8 @@ def tail_singbox_log():
 
             line = fh.readline()
             if line:
-                if "inbound connection" in line and parse_log_line(line):
+                if ("inbound connection" in line or "inbound packet connection" in line) \
+                        and parse_log_line(line):
                     update_active_users()
                 continue
 
@@ -266,6 +357,8 @@ def poll_clash_connections():
 
             new_bytes_up = defaultdict(int)
             new_bytes_down = defaultdict(int)
+            new_user_up = defaultdict(int)
+            new_user_down = defaultdict(int)
 
             for conn in connections:
                 meta = conn.get("metadata", {})
@@ -292,6 +385,15 @@ def poll_clash_connections():
                     if d_down:
                         new_bytes_down[proto_label] += d_down
                     conn_bytes_seen[conn_id] = (up, down)
+
+                    # Per-user traffic: the log says who owns this source address.
+                    owner = attribute_connection(conn_id, source_ip, meta.get("sourcePort"))
+                    if owner:
+                        u_up, u_down = credit_user_bytes(conn_id, owner, up, down)
+                        # Both directions always, zero included: a dashboard adds
+                        # up + down per series and would drop a user who has only one.
+                        new_user_up[(owner, proto_label)] += u_up
+                        new_user_down[(owner, proto_label)] += u_down
 
                     # Aggregate destination stats. site_stats never returns a
                     # client identifier; see exporters/lib/sitestats.py. #297
@@ -328,6 +430,7 @@ def poll_clash_connections():
             counted_connection_ids.intersection_update(current_ids)
             for gone in [cid for cid in conn_bytes_seen if cid not in current_ids]:
                 del conn_bytes_seen[gone]
+            forget_closed_connections(current_ids)
 
             now = time.time()
             with metrics_lock:
@@ -343,6 +446,10 @@ def poll_clash_connections():
                     protocol_bytes_up[proto] += n
                 for proto, n in new_bytes_down.items():
                     protocol_bytes_down[proto] += n
+                for key, n in new_user_up.items():
+                    user_bytes_up[key] += n
+                for key, n in new_user_down.items():
+                    user_bytes_down[key] += n
                 if new_user_hits:
                     update_active_users()
 
@@ -431,6 +538,19 @@ class MetricsHandler(BaseHTTPRequestHandler):
                 for protocol, n in sorted(protocol_bytes_down.items()):
                     output.append(f'singbox_protocol_bytes_down{{protocol="{protocol}"}} {n}')
 
+                # Per-user traffic, joined from the log (user) and the Clash API
+                # (bytes) on the client's source address. Same blind spot as the
+                # per-protocol counters: only connections open at a poll count.
+                output.append('# HELP singbox_user_bytes_up Cumulative upload bytes per user and protocol')
+                output.append('# TYPE singbox_user_bytes_up counter')
+                for (user, protocol), n in sorted(user_bytes_up.items()):
+                    output.append(f'singbox_user_bytes_up{{user="{user}",protocol="{protocol}"}} {n}')
+
+                output.append('# HELP singbox_user_bytes_down Cumulative download bytes per user and protocol')
+                output.append('# TYPE singbox_user_bytes_down counter')
+                for (user, protocol), n in sorted(user_bytes_down.items()):
+                    output.append(f'singbox_user_bytes_down{{user="{user}",protocol="{protocol}"}} {n}')
+
                 # Connections by country
                 output.append('# HELP singbox_connections_by_country Total connections by source country')
                 output.append('# TYPE singbox_connections_by_country counter')
@@ -488,7 +608,7 @@ def main():
     geoip_thread = threading.Thread(target=poll_clash_connections, daemon=True)
     geoip_thread.start()
     print(f"Clash API: polling every {GEOIP_POLL_INTERVAL}s "
-          "for source IPs, protocol counts and per-protocol traffic")
+          "for source IPs, protocol counts, per-protocol and per-user traffic")
 
     # The only source of usernames.
     tailer_thread = threading.Thread(target=tail_singbox_log, daemon=True)
