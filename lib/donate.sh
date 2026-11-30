@@ -784,7 +784,7 @@ _show_donation_services() {
         local snow_running=""
         docker compose ps snowflake --status running 2>/dev/null | tail -n +2 | grep -q . && snow_running="yes"
         if [[ -n "$snow_running" ]]; then
-            echo -e "    ${GREEN}✓${NC} Snowflake   Running — ${snow_bw} Mbps, ${snow_cap} capacity"
+            echo -e "    ${GREEN}✓${NC} Snowflake   Running — $(_snowflake_bw_label "$snow_bw"), ${snow_cap} capacity"
         else
             echo -e "    ${YELLOW}○${NC} Snowflake   Enabled but not running"
         fi
@@ -839,6 +839,11 @@ cmd_donate_conduit_setup() {
     fi
 }
 
+# SNOWFLAKE_BANDWIDTH as shown to the operator: 0 or empty means no limit.
+_snowflake_bw_label() {
+    if [[ -z "${1//[0.]/}" ]]; then echo "unlimited"; else echo "$1 Mbps"; fi
+}
+
 cmd_donate_snowflake_setup() {
     local env_file="$SCRIPT_DIR/.env"
     print_section "Tor Snowflake Configuration"
@@ -851,12 +856,18 @@ cmd_donate_snowflake_setup() {
     local current_cap
     current_cap=$(get_env_val "SNOWFLAKE_CAPACITY" "$env_file" "50")
 
-    echo -e "  Current: ${WHITE}${current_bw} Mbps${NC}, ${WHITE}${current_cap}${NC} capacity"
+    echo -e "  Current: ${WHITE}$(_snowflake_bw_label "$current_bw")${NC}, ${WHITE}${current_cap}${NC} capacity"
+    echo -e "  ${DIM}The limit applies to Snowflake's own traffic only. 0 = unlimited.${NC}"
     echo ""
 
-    printf "  Bandwidth limit in Mbps (current: $current_bw): "
+    printf "  Bandwidth limit in Mbps, 0 = unlimited (current: %s): " "${current_bw:-0}"
     read -r new_bw
-    new_bw="${new_bw:-$current_bw}"
+    new_bw="${new_bw:-${current_bw:-0}}"
+    # The container refuses to start on anything that is not a plain number.
+    if [[ ! "$new_bw" =~ ^[0-9]+(\.[0-9]+)?$ ]]; then
+        error "Bandwidth must be a number in Mbps (0 = unlimited). Nothing changed."
+        return 1
+    fi
 
     printf "  Max concurrent clients (current: $current_cap): "
     read -r new_cap
@@ -874,7 +885,7 @@ cmd_donate_snowflake_setup() {
         echo "SNOWFLAKE_CAPACITY=$new_cap" >> "$env_file"
     fi
 
-    success "Updated: ${new_bw} Mbps, ${new_cap} capacity"
+    success "Updated: $(_snowflake_bw_label "$new_bw"), ${new_cap} capacity"
 
     # Restart to apply
     if confirm "Restart Snowflake to apply changes?" "y"; then
@@ -957,7 +968,7 @@ cmd_donate_status() {
         local snow_running=""
         docker compose ps snowflake --status running 2>/dev/null | tail -n +2 | grep -q . && snow_running="yes"
         if [[ -n "$snow_running" ]]; then
-            echo -e "    ${GREEN}✓${NC} Running — ${snow_bw} Mbps, ${snow_cap} capacity"
+            echo -e "    ${GREEN}✓${NC} Running — $(_snowflake_bw_label "$snow_bw"), ${snow_cap} capacity"
             local sm
             sm=$(_query_snowflake_metrics 2>/dev/null)
             if [[ -n "$sm" ]]; then
@@ -1051,7 +1062,7 @@ cmd_donate() {
             echo "  MAHSANET_API_KEY              API token from mahsaserver.com/user/api"
             echo "  CONDUIT_BANDWIDTH             Psiphon bandwidth limit in Mbps (default: 100)"
             echo "  CONDUIT_MAX_COMMON_CLIENTS    Max concurrent Conduit clients (default: 200)"
-            echo "  SNOWFLAKE_BANDWIDTH           Tor bandwidth limit in Mbps (default: 5)"
+            echo "  SNOWFLAKE_BANDWIDTH           Snowflake-only limit in Mbps (default: 5, 0 = unlimited)"
             echo "  SNOWFLAKE_CAPACITY            Max concurrent Snowflake clients (default: 50)"
             ;;
         *)

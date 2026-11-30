@@ -2,8 +2,8 @@
 # Regression test: a panel whose title implies a time window must respect the
 # picker.
 #
-# Reported from a live dashboard: "Share of Users by Country" and "Rendezvous
-# Success Rate" never changed when the range changed. Both read a raw cumulative
+# Reported from a live dashboard: the Snowflake country share and success rate
+# never changed when the range changed. Both read a raw cumulative
 # counter, so they showed since-exporter-start no matter what was selected.
 # Nothing about that looks wrong on screen -- the numbers are real, just not the
 # ones the picker asked for.
@@ -23,6 +23,8 @@ import json, os, re, sys
 # Panels that must move with the picker, and the counter each one reads.
 RANGE_SCOPED = {
     ("singbox.json",   "Connections by Country"),
+    ("singbox.json",   "Connections by Country over Time"),
+    ("xray.json",      "Connections by Country over Time"),
     ("singbox.json",   "Users by Country"),
     ("singbox.json",   "Site Usage"),
 }
@@ -105,23 +107,34 @@ for p in d["panels"]:
             raw.append("%s: %s" % (p.get("title"), e[:60]))
 print("RAW=%s" % (raw or "none"))
 
-# The pie and the timeline beside it must be computed the same way, or they
-# disagree about which countries exist and it reads as a bug.
+# max_over_time() of a counter is its total since the process started, not what
+# happened in the window: these read 1625 connections / 94 countries on 1h and 7d alike.
 def expr(title):
     return next((t.get("expr", "") for p in d["panels"] if p.get("title") == title
                  for t in p.get("targets", [])), "")
-pie, ts = expr("Share of Users by Country"), expr("Users Served by Country over Time")
-# Both must use max_over_time: increase() misses each country's first
-# connection on a counter this sparse, and mixing the two makes them disagree.
-print("SAME_BASIS=%s" % (("max_over_time(" in pie) and ("max_over_time(" in ts)))
+pie, bars = expr("Share of Connections by Country (top 10)"), expr("Connections by Country over Time")
+reached, rate = expr("Countries Reached"), expr("Connection Success Rate")
+print("FOUND=%s" % all((pie, bars, reached, rate)))
+# In-range means subtracting what was already counted when the window opened.
+print("IN_RANGE=%s" % ("offset $__range" in pie and "offset $__range" in reached
+                       and "offset $__interval" in bars
+                       and "[$__range]" in rate and "max_over_time(" not in rate))
+# increase() alone misses a country's first connection: the series is born at 1.
+print("FIRST_SEEN=%s" % all("min_over_time(" in e or "max_over_time(" in e for e in (pie, reached, bars)))
 PY
 )
 grep -q 'RAW=none' <<<"$out" \
     && ok "no snowflake panel reads a counter that resets with the container" \
     || bad "reads a raw counter, so it drops to zero on restart: $(grep '^RAW=' <<<"$out")"
-grep -q 'SAME_BASIS=True' <<<"$out" \
-    && ok "the country pie and the country timeline are computed the same way" \
-    || bad "pie and timeline use different bases, so they list different countries"
+grep -q 'FOUND=True' <<<"$out" \
+    && ok "the snowflake range-scoped panels this test names still exist" \
+    || bad "a snowflake country/success panel was renamed or removed and is no longer covered"
+grep -q 'IN_RANGE=True' <<<"$out" \
+    && ok "the country panels and the success rate count inside the selected range" \
+    || bad "a country/success panel reads since-proxy-start, so the picker does nothing"
+grep -q 'FIRST_SEEN=True' <<<"$out" \
+    && ok "the country panels count a country's first connection" \
+    || bad "a country panel uses increase() alone, which cannot see a first connection"
 
 # --- counters that reset must not be read raw, anywhere -----------------------
 # cAdvisor's and the proxies' counters restart with their container. Only
