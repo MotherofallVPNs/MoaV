@@ -1,6 +1,6 @@
 # MoaV
 
-> Multi-protocol Internet censorship circumvention stack for hostile network environments. Bundles 18+ transports and fallback paths — Reality (VLESS), Trojan, AnyTLS (resists TLS-in-TLS fingerprinting), Hysteria2, XHTTP, Shadowsocks-2022, Snell (shared-key, Surge/Clash.Meta clients), CDN VLESS+WS, WireGuard (direct + over wss:// WebSocket via wstunnel), AmneziaWG, TrustTunnel (HTTP/2+QUIC), Telegram MTProxy, plus DNS tunnels (dnstt, MasterDNS, XDNS) sharing port 53 through a subdomain-routing daemon (Slipstream is deprecated and no longer routed). Optional bandwidth-donation integrations via Psiphon Conduit, Tor Snowflake and GooseRelay, which relay for other networks rather than serving your own users. Single-host Docker Compose deployment with per-user bundle generation (configs, QR codes, V2Ray subscription), automatic Let's Encrypt certificate renewal, and an optional Prometheus + Grafana monitoring stack.
+> Multi-protocol Internet censorship circumvention stack for hostile network environments. Bundles 18+ transports and fallback paths — Reality (VLESS), Trojan, AnyTLS (resists TLS-in-TLS fingerprinting), Hysteria2, XHTTP, Shadowsocks-2022, Snell (shared-key, Surge/Clash.Meta clients), CDN VLESS+WS, WireGuard (direct + over wss:// WebSocket via wstunnel), AmneziaWG, TrustTunnel (HTTP/2+QUIC), Telegram MTProxy, plus DNS tunnels (dnstt, MasterDNS, XDNS) sharing port 53 through a subdomain-routing daemon (Slipstream is deprecated and no longer routed). The same one command can also fold the server into **shared anti-censorship infrastructure**: opt-in, capped donation paths relay surplus capacity — bandwidth to Psiphon Conduit, Tor Snowflake and GooseRelay, and configs to MahsaNet — to the networks millions already depend on, so even a node with no private users of its own is worth running. Single-host Docker Compose deployment with per-user bundle generation (configs, QR codes, V2Ray subscription), automatic Let's Encrypt certificate renewal, and an optional Prometheus + Grafana monitoring stack.
 
 This is the **source repository**. `moav.sh` is a bash dispatcher over `lib/*.sh` modules; protocol servers run as containers.
 
@@ -32,6 +32,8 @@ Enough to deploy and find your way around. Everything else is linked below.
 - [docs/devdocs/VERSION-BUMP-CHECKLIST.md](https://raw.githubusercontent.com/MotherofallVPNs/MoaV/main/docs/devdocs/VERSION-BUMP-CHECKLIST.md): bumping a component version
 
 ## Why MoaV exists
+
+MoaV's larger aim is to turn spare servers into shared circumvention capacity: the same deployment that serves your own circle can, if you opt in, relay to Psiphon, Tor and MahsaNet for people who have no server of their own — so a personal node also becomes part of the shared anti-censorship infrastructure everyone else depends on.
 
 - [Mission](https://moav.sh/docs/mission/): what MoaV is for, who it serves, what it deliberately is not
 - [Threat Model](https://moav.sh/docs/threat-model/): adversaries assumed, what is and is not protected, operator and user safety
