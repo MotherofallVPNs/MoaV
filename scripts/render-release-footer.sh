@@ -55,6 +55,7 @@ render_pre() {
 
 ---
 
+> **Note:** the install command below fetches the latest **stable** release, not this candidate. To try this build specifically, use the \`git checkout\` steps in the notes above.
 PRE
 }
 
