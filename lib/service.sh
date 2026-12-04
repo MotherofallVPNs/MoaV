@@ -1724,7 +1724,7 @@ resolve_service() {
         snow|tor)                     echo "snowflake" ;;
         # Monitoring services (pass through or resolve aliases)
         grafana-cdn)                  echo "grafana-proxy" ;;
-        grafana|grafana-proxy|prometheus|cadvisor|node-exporter|wireguard-exporter|snowflake-exporter|singbox-exporter)
+        grafana|grafana-proxy|prometheus|cadvisor|node-exporter|wireguard-exporter|snowflake-exporter|singbox-exporter|mahsanet-exporter)
             echo "$svc" ;;
         *)                            echo "$svc" ;;
     esac

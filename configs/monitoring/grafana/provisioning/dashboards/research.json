@@ -2633,6 +2633,207 @@
       "description": "Snowflake connections completed in the selected time range, by client country (top 15). Uses the Snowflake dashboard's query, which counts a country's first connection; increase() alone starts every new country at zero and showed a wall of ones. Clients the geoip database could not place are left out here."
     },
     {
+      "id": 47,
+      "type": "stat",
+      "title": "MahsaNet configs active (now)",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "gridPos": {
+        "h": 4,
+        "w": 4,
+        "x": 0,
+        "y": 62
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "noValue": "n/a"
+        },
+        "overrides": []
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "sum(moav_mahsanet_configs{state=\"active\"})",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "instant": true
+        }
+      ],
+      "description": "Configs this server donated to MahsaNet that MahsaServer lists as active now. n/a means MAHSANET_API_KEY is not set, so MahsaServer is not polled.",
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "colorMode": "none",
+        "graphMode": "none",
+        "textMode": "auto"
+      }
+    },
+    {
+      "id": 48,
+      "type": "stat",
+      "title": "MahsaNet times served (range)",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "gridPos": {
+        "h": 4,
+        "w": 4,
+        "x": 4,
+        "y": 62
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "locale",
+          "noValue": "n/a",
+          "decimals": 0
+        },
+        "overrides": []
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "sum(sum_over_time((moav_mahsanet_consumed - last_over_time(moav_mahsanet_consumed[15m] offset 5m) >= 0)[$__range:5m]))",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "instant": true
+        }
+      ],
+      "description": "How often MahsaServer handed out this server's donated configs in the selected time range (growth of its num_consumed field). Hand-outs, not people and not bytes: MahsaServer reports no traffic.",
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "colorMode": "none",
+        "graphMode": "none",
+        "textMode": "auto"
+      }
+    },
+    {
+      "id": 49,
+      "type": "stat",
+      "title": "MahsaNet donated traffic (range)",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "gridPos": {
+        "h": 4,
+        "w": 4,
+        "x": 8,
+        "y": 62
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "decbytes",
+          "noValue": "n/a"
+        },
+        "overrides": []
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "((sum(increase(singbox_user_bytes_down[$__range]) and on (user) moav_mahsanet_donated_user) or (0 * max(moav_mahsanet_ledger_users))) + (sum(increase(xray_user_download_bytes[$__range]) and on (user) moav_mahsanet_donated_user) or (0 * max(moav_mahsanet_ledger_users)))) + ((sum(increase(singbox_user_bytes_up[$__range]) and on (user) moav_mahsanet_donated_user) or (0 * max(moav_mahsanet_ledger_users))) + (sum(increase(xray_user_upload_bytes[$__range]) and on (user) moav_mahsanet_donated_user) or (0 * max(moav_mahsanet_ledger_users))))",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "instant": true
+        }
+      ],
+      "description": "Bytes moved by donated users in the selected time range, up plus down: sing-box and Xray per-user counters, filtered to the users the donations ledger records. A donated config is an ordinary sing-box or Xray user, so this traffic is already inside Total protocol traffic and Your VPN users above. It is shown here so the donation sits next to the bridges; do not add it to them.",
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "colorMode": "none",
+        "graphMode": "none",
+        "textMode": "auto"
+      }
+    },
+    {
+      "id": 50,
+      "type": "stat",
+      "title": "MahsaNet share of sing-box + Xray (range)",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "gridPos": {
+        "h": 4,
+        "w": 4,
+        "x": 12,
+        "y": 62
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "percent",
+          "noValue": "n/a",
+          "decimals": 1
+        },
+        "overrides": []
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "100 * (((sum(increase(singbox_user_bytes_down[$__range]) and on (user) moav_mahsanet_donated_user) or (0 * max(moav_mahsanet_ledger_users))) + (sum(increase(xray_user_download_bytes[$__range]) and on (user) moav_mahsanet_donated_user) or (0 * max(moav_mahsanet_ledger_users)))) + ((sum(increase(singbox_user_bytes_up[$__range]) and on (user) moav_mahsanet_donated_user) or (0 * max(moav_mahsanet_ledger_users))) + (sum(increase(xray_user_upload_bytes[$__range]) and on (user) moav_mahsanet_donated_user) or (0 * max(moav_mahsanet_ledger_users))))) / (((sum(increase(singbox_protocol_bytes_up[$__range])) or vector(0)) + (sum(increase(singbox_protocol_bytes_down[$__range])) or vector(0)) + (sum(increase(xray_inbound_upload_bytes[$__range])) or vector(0)) + (sum(increase(xray_inbound_download_bytes[$__range])) or vector(0))) > 0)",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "instant": true
+        }
+      ],
+      "description": "Donated users' bytes as a share of everything sing-box and Xray carried in the selected time range.",
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "colorMode": "none",
+        "graphMode": "none",
+        "textMode": "auto"
+      }
+    },
+    {
+      "id": 51,
+      "type": "text",
+      "title": "MahsaNet donation",
+      "gridPos": {
+        "h": 4,
+        "w": 8,
+        "x": 16,
+        "y": 62
+      },
+      "options": {
+        "mode": "markdown",
+        "content": "MahsaNet is a different kind of donation from the two bridges above: it gives away **configs**, and the people who receive them connect as ordinary sing-box or Xray users. Their traffic is therefore part of *Your VPN users*, not of *Bridges*. Per-user, per-protocol and per-config detail is on the **[MahsaNet dashboard](/d/moav-mahsanet)**."
+      }
+    },
+    {
       "id": 18,
       "type": "row",
       "title": "Sources \u2014 where your users are from",
@@ -2641,7 +2842,7 @@
         "h": 1,
         "w": 24,
         "x": 0,
-        "y": 62
+        "y": 66
       }
     },
     {
@@ -2656,7 +2857,7 @@
         "h": 10,
         "w": 12,
         "x": 0,
-        "y": 63
+        "y": 67
       },
       "fieldConfig": {
         "defaults": {
@@ -3220,7 +3421,7 @@
         "h": 10,
         "w": 12,
         "x": 12,
-        "y": 63
+        "y": 67
       },
       "fieldConfig": {
         "defaults": {
@@ -3324,7 +3525,7 @@
         "h": 1,
         "w": 24,
         "x": 0,
-        "y": 73
+        "y": 77
       }
     },
     {
@@ -3339,7 +3540,7 @@
         "h": 9,
         "w": 7,
         "x": 0,
-        "y": 74
+        "y": 78
       },
       "fieldConfig": {
         "defaults": {
@@ -3543,7 +3744,7 @@
         "h": 9,
         "w": 10,
         "x": 7,
-        "y": 74
+        "y": 78
       },
       "fieldConfig": {
         "defaults": {
@@ -3862,7 +4063,7 @@
         "h": 6,
         "w": 4,
         "x": 17,
-        "y": 74
+        "y": 78
       },
       "fieldConfig": {
         "defaults": {
@@ -3907,7 +4108,7 @@
         "h": 6,
         "w": 3,
         "x": 21,
-        "y": 74
+        "y": 78
       },
       "fieldConfig": {
         "defaults": {
@@ -3971,7 +4172,7 @@
         "h": 3,
         "w": 7,
         "x": 17,
-        "y": 80
+        "y": 84
       },
       "fieldConfig": {
         "defaults": {
@@ -4024,7 +4225,7 @@
         "h": 7,
         "w": 24,
         "x": 0,
-        "y": 83
+        "y": 87
       },
       "fieldConfig": {
         "defaults": {
@@ -4057,7 +4258,7 @@
         "h": 1,
         "w": 24,
         "x": 0,
-        "y": 90
+        "y": 94
       }
     },
     {
@@ -4068,7 +4269,7 @@
         "h": 3,
         "w": 24,
         "x": 0,
-        "y": 91
+        "y": 95
       },
       "options": {
         "mode": "markdown",
@@ -4087,7 +4288,7 @@
         "h": 9,
         "w": 8,
         "x": 0,
-        "y": 94
+        "y": 98
       },
       "fieldConfig": {
         "defaults": {
@@ -4140,7 +4341,7 @@
         "h": 9,
         "w": 8,
         "x": 8,
-        "y": 94
+        "y": 98
       },
       "fieldConfig": {
         "defaults": {
@@ -4177,7 +4378,7 @@
         "h": 9,
         "w": 8,
         "x": 16,
-        "y": 94
+        "y": 98
       },
       "fieldConfig": {
         "defaults": {
@@ -4225,7 +4426,7 @@
         "h": 1,
         "w": 24,
         "x": 0,
-        "y": 103
+        "y": 107
       }
     },
     {
@@ -4240,7 +4441,7 @@
         "h": 9,
         "w": 10,
         "x": 0,
-        "y": 104
+        "y": 108
       },
       "fieldConfig": {
         "defaults": {
@@ -4804,7 +5005,7 @@
         "h": 9,
         "w": 14,
         "x": 10,
-        "y": 104
+        "y": 108
       },
       "fieldConfig": {
         "defaults": {

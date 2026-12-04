@@ -87,6 +87,7 @@ must_not_queue "a docs change"               "README.md" "CHANGELOG.md"
 # A change to an exporter that IS in compose queues its rebuild.
 must_queue "the snowflake exporter"  snowflake-exporter  "exporters/snowflake/main.py"
 must_queue "a live exporter change"  singbox-exporter    "exporters/singbox/main.py"
+must_queue "the MahsaNet exporter"   mahsanet-exporter   "exporters/mahsanet/main.py"
 # exporters/lib is COPYed into four images; it mapped to a "lib-exporter" that
 # does not exist, so a fix to the site or geoip module never reached a container.
 for svc in singbox-exporter xray-exporter wireguard-exporter amneziawg-exporter; do

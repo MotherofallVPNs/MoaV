@@ -49,6 +49,69 @@ config that looks valid and cannot connect.
 `cdn` is the odd one out: it has no `ENABLE_` flag and is switched by clearing
 `CDN_SUBDOMAIN`.
 
+## Monitoring donated configs
+
+Two things are worth watching, and they come from different places.
+
+**What MahsaServer says about the configs.** The `mahsanet-exporter` container
+(monitoring profile, `exporters/mahsanet/`) polls
+`GET /backend/api/v1/config/` every 5 minutes with `MAHSANET_API_KEY`. The API's
+public schema (`https://www.mahsaserver.com/backend/api/schema/`) gives, per
+config: `is_active`, `health_status_percent`, `num_consumed`,
+`user_rating_count`, `status`, `last_xray_run`. That is all there is: no bytes,
+no quota, no usage endpoint. The exporter publishes those fields as
+`moav_mahsanet_*` and nothing it would have to invent.
+
+**What donated users do on this server.** A donated config is an ordinary
+sing-box or Xray user, so it already has per-user series
+(`singbox_user_connections`, `singbox_user_bytes_up/down`,
+`xray_user_upload_bytes`, ...). Nothing in those series says the user is donated,
+and the username prefix (`mahsa` by default) is chosen by the operator, so
+matching on the name would be a guess. The ledger is the record:
+`outputs/mahsanet-donations.json`, written by the CLI and the admin dashboard on
+every successful donation. The exporter publishes it as
+
+```
+moav_mahsanet_donated_user{user="mahsa01"} 1
+```
+
+and a dashboard scopes any per-user series to donated users with a join:
+
+```
+sum(increase(singbox_user_bytes_down[$__range]) and on (user) moav_mahsanet_donated_user)
+```
+
+The ledger also maps a MahsaServer config hash to the local user and protocol
+behind it, which is how the per-config series get their `user` and `protocol`
+labels. A config the ledger does not record (donated from another server with
+the same key, or before `moav donate remove` cleared the ledger) is counted in
+`moav_mahsanet_configs_untracked` and named from its link's scheme.
+
+Rules the exporter keeps, and `tests/mahsanet-exporter-test.sh` pins:
+
+- The key is read from the mounted `.env` at poll time. It is not in the
+  container's `environment` (compose bakes that into `Config.Env`).
+- The key goes to the configured API host only. Redirects are refused, and
+  pages are requested by offset rather than by following the `next` URL.
+- A config's `url` is a share link with credentials. It is read to name the
+  protocol and is never logged, stored or used as a label.
+- No key, no ledger, a dead API: a warning and an idle exporter. API-derived
+  series are withdrawn 15 minutes after the last good poll.
+- `.env` is a single-file bind mount, which follows the inode. `sed -i` and
+  most editors replace the file, so a running exporter keeps reading the old
+  copy. It does not exit to be restarted (a container that restarts itself
+  reads as a crash loop, and the e2e run fails on any restart count that
+  grew): it publishes `moav_mahsanet_env_file_stale 1`, warns once, and the
+  dashboard's status tile reads "Restart exporter" when the old copy has no
+  working key. `moav donate setup` restarts the exporter after saving a key;
+  after a hand edit, `moav restart mahsanet-exporter`.
+- The filter follows the ledger as it is. Charts apply it point by point;
+  range tiles and tables apply the ledger at the end of the range to the whole
+  range. `moav donate remove` clears the ledger, and with it the donated half.
+
+Telegram MTProxy can be donated but has no per-user series, so it appears in the
+MahsaServer half of the dashboard and not in the per-user half.
+
 ## Adding a protocol to donate mode
 
 1. Confirm it is actually donatable by the test above: can a recipient use it
