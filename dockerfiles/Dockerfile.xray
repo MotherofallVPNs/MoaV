@@ -27,23 +27,34 @@ ARG GOPROXY="https://proxy.golang.org|https://goproxy.cn|direct"
 ARG GOSUMDB=off
 ENV GOPROXY=${GOPROXY} GOSUMDB=${GOSUMDB}
 
-# 1) Download the prebuilt release binary. 2) On any failure, compile from source.
-RUN set -eux; \
+# 1) Download the prebuilt release binary. 2) If the download is unavailable,
+# compile from source. Both are checked against dockerfiles/checksums/ (sha256
+# of the zip, commit of the tag); a mismatch fails the build either way.
+RUN --mount=type=bind,source=dockerfiles/fetch-verified.sh,target=/pins/fetch-verified.sh \
+    --mount=type=bind,source=dockerfiles/checksums/xray.sha256,target=/pins/xray.sha256 \
+    --mount=type=bind,source=dockerfiles/checksums/xray.commit,target=/pins/xray.commit \
+    set -eux; \
     case "${TARGETARCH:-amd64}" in \
         amd64) XR_ARCH="64" ;; \
         arm64) XR_ARCH="arm64-v8a" ;; \
         *)     XR_ARCH="" ;; \
     esac; \
     got=0; \
-    if [ -n "$XR_ARCH" ] && \
-       wget -qO /tmp/xray.zip "https://github.com/XTLS/Xray-core/releases/download/${XRAY_VERSION}/Xray-linux-${XR_ARCH}.zip" && \
-       unzip -j /tmp/xray.zip xray -d / ; then \
-        got=1; \
-        echo "xray ${XRAY_VERSION}: installed from prebuilt release (Xray-linux-${XR_ARCH})"; \
+    if [ -n "$XR_ARCH" ]; then \
+        rc=0; \
+        sh /pins/fetch-verified.sh fetch /pins/xray.sha256 "${XRAY_VERSION#v}" \
+            "https://github.com/XTLS/Xray-core/releases/download/${XRAY_VERSION}/Xray-linux-${XR_ARCH}.zip" \
+            /tmp/xray.zip || rc=$?; \
+        [ "$rc" -eq 0 ] || [ "$rc" -eq 4 ] || exit "$rc"; \
+        if [ "$rc" -eq 0 ] && unzip -j /tmp/xray.zip xray -d / ; then \
+            got=1; \
+            echo "xray ${XRAY_VERSION}: installed from prebuilt release (Xray-linux-${XR_ARCH})"; \
+        fi; \
     fi; \
     if [ "$got" -ne 1 ]; then \
         echo "xray ${XRAY_VERSION}: prebuilt unavailable, compiling from source..."; \
         git clone --depth 1 -b "${XRAY_VERSION}" "${XRAY_REPO}" /src; \
+        sh /pins/fetch-verified.sh commit /pins/xray.commit "${XRAY_VERSION}" /src; \
         cd /src; \
         CGO_ENABLED=0 go build -trimpath -ldflags "-s -w" -o /xray ./main; \
     fi; \

@@ -16,7 +16,12 @@ WORKDIR /app
 
 # Download the conduit binary from official Psiphon-Inc repo
 # Note: Release tags use format "release-cli-X.Y.Z"
-RUN curl -fL -o conduit "https://github.com/Psiphon-Inc/conduit/releases/download/release-cli-${CONDUIT_VERSION}/conduit-linux-${TARGETARCH}" && \
+# Checked against the sha256 pinned in dockerfiles/checksums/
+RUN --mount=type=bind,source=dockerfiles/fetch-verified.sh,target=/pins/fetch-verified.sh \
+    --mount=type=bind,source=dockerfiles/checksums/conduit.sha256,target=/pins/conduit.sha256 \
+    sh /pins/fetch-verified.sh fetch /pins/conduit.sha256 "${CONDUIT_VERSION}" \
+        "https://github.com/Psiphon-Inc/conduit/releases/download/release-cli-${CONDUIT_VERSION}/conduit-linux-${TARGETARCH}" \
+        conduit && \
     chmod +x conduit
 
 # Create data directory for conduit state

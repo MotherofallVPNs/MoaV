@@ -1,0 +1,4 @@
+# wstunnel release assets: <sha256>  <version>/<asset>
+# Checked by dockerfiles/fetch-verified.sh; see docs/devdocs/CHECKSUMS.md
+512edf4e7bb64fc133522220123514868fae75b5bae4124b53e396787276aa23  11.1.0/wstunnel_11.1.0_linux_amd64.tar.gz
+148895f957a68be39e2b65d28c5f2065b9c58c4a0cfd48c560b2b3267f398464  11.1.0/wstunnel_11.1.0_linux_arm64.tar.gz

@@ -83,6 +83,8 @@ run_bootstrap() {
     # Only build if the bootstrap image doesn't exist yet
     if ! docker image inspect moav-bootstrap >/dev/null 2>&1; then
         info "Building bootstrap container (first time, may take a few minutes)..."
+        # The one image nothing can run without (it makes the keys): a checksum
+        # mismatch here stops bootstrap, with the MOAV-CHECKSUM-MISMATCH line above.
         compose_build --profile setup build bootstrap
     else
         info "Using cached bootstrap container"
@@ -146,7 +148,8 @@ run_bootstrap() {
 
         echo ""
         info "Building selected services..."
-        compose_build $SELECTED_PROFILE_STRING build
+        # An image a checksum mismatch holds back is reported and left out of the start.
+        build_isolated "$SELECTED_PROFILE_STRING" ""
 
         echo ""
         if confirm "Start services now?" "y"; then

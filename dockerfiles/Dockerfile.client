@@ -27,8 +27,12 @@ RUN apk add --no-cache git
 
 # Build dnstt-client with cross-compilation, pinned to release tag
 # Note: bamsoftware.com serves dumb HTTP (no `--depth 1 --branch <tag>`); full clone + checkout instead
-RUN git clone https://www.bamsoftware.com/git/dnstt.git /tmp/dnstt && \
-    git -C /tmp/dnstt checkout ${DNSTT_VERSION}
+# The tag must resolve to the commit pinned in dockerfiles/checksums/
+RUN --mount=type=bind,source=dockerfiles/fetch-verified.sh,target=/pins/fetch-verified.sh \
+    --mount=type=bind,source=dockerfiles/checksums/dnstt.commit,target=/pins/dnstt.commit \
+    git clone https://www.bamsoftware.com/git/dnstt.git /tmp/dnstt && \
+    git -C /tmp/dnstt checkout ${DNSTT_VERSION} && \
+    sh /pins/fetch-verified.sh commit /pins/dnstt.commit "${DNSTT_VERSION}" /tmp/dnstt
 
 RUN --mount=type=cache,target=/go/pkg/mod \
     --mount=type=cache,target=/root/.cache/go-build \
@@ -135,12 +139,20 @@ RUN echo '#!/bin/sh' > /tmp/get-arch.sh && \
 # Determine architecture once
 RUN ARCH=$(/tmp/get-arch.sh) && echo "Building for architecture: $ARCH" && echo "$ARCH" > /tmp/arch
 
+# The downloads below are checked against the sha256 pinned in dockerfiles/checksums/.
+# sing-box is required: a mismatch stops this image. The optional tools are left
+# out on a mismatch or an unavailable download, and the image still builds.
+
 # sing-box: download pre-built binary. The -musl asset runs natively on Alpine;
 # the plain linux-<arch> asset is glibc-dynamic and would need a glibc shim.
-RUN ARCH=$(cat /tmp/arch) && \
+RUN --mount=type=bind,source=dockerfiles/fetch-verified.sh,target=/pins/fetch-verified.sh \
+    --mount=type=bind,source=dockerfiles/checksums/sing-box.sha256,target=/pins/sing-box.sha256 \
+    ARCH=$(cat /tmp/arch) && \
     echo "Downloading sing-box for ${ARCH}..." && \
-    wget -qO- "https://github.com/SagerNet/sing-box/releases/download/v${SINGBOX_VERSION}/sing-box-${SINGBOX_VERSION}-linux-${ARCH}-musl.tar.gz" | \
-    tar xz -C /tmp && \
+    sh /pins/fetch-verified.sh fetch /pins/sing-box.sha256 "${SINGBOX_VERSION}" \
+        "https://github.com/SagerNet/sing-box/releases/download/v${SINGBOX_VERSION}/sing-box-${SINGBOX_VERSION}-linux-${ARCH}-musl.tar.gz" \
+        /tmp/sing-box-musl.tar.gz && \
+    tar xzf /tmp/sing-box-musl.tar.gz -C /tmp && \
     mv /tmp/sing-box-${SINGBOX_VERSION}-linux-${ARCH}-musl/sing-box /usr/local/bin/ && \
     chmod +x /usr/local/bin/sing-box && \
     rm -rf /tmp/sing-box-* && \
@@ -148,30 +160,42 @@ RUN ARCH=$(cat /tmp/arch) && \
 
 # xray-core: download pre-built binary (needed for XHTTP protocol)
 # Xray uses: linux-64, linux-arm64-v8a
-RUN ARCH=$(cat /tmp/arch) && \
+RUN --mount=type=bind,source=dockerfiles/fetch-verified.sh,target=/pins/fetch-verified.sh \
+    --mount=type=bind,source=dockerfiles/checksums/xray.sha256,target=/pins/xray.sha256 \
+    ARCH=$(cat /tmp/arch) && \
     case "$ARCH" in \
         amd64) XRAY_ARCH="64" ;; \
         arm64) XRAY_ARCH="arm64-v8a" ;; \
         *) XRAY_ARCH="64" ;; \
     esac && \
     echo "Downloading Xray-core for ${XRAY_ARCH}..." && \
-    wget -qO /tmp/xray.zip \
-    "https://github.com/XTLS/Xray-core/releases/download/v${XRAY_VERSION}/Xray-linux-${XRAY_ARCH}.zip" && \
+    rc=0; sh /pins/fetch-verified.sh fetch /pins/xray.sha256 "${XRAY_VERSION#v}" \
+        "https://github.com/XTLS/Xray-core/releases/download/v${XRAY_VERSION#v}/Xray-linux-${XRAY_ARCH}.zip" \
+        /tmp/xray.zip || rc=$?; \
+    [ "$rc" -ne 1 ] || echo "xray-core: checksum mismatch, SKIPPED (optional, the image still builds)"; \
+    { [ "$rc" -eq 0 ] && \
     unzip -j /tmp/xray.zip xray -d /usr/local/bin/ && \
     chmod +x /usr/local/bin/xray && \
     rm -f /tmp/xray.zip && \
-    echo "xray-core ${XRAY_VERSION} installed (${XRAY_ARCH})" || \
-    echo "xray-core: download failed (optional, needed for XHTTP)"
+    echo "xray-core ${XRAY_VERSION} installed (${XRAY_ARCH})"; } || \
+    [ "$rc" -eq 1 ] || echo "xray-core: download failed (optional, needed for XHTTP)"
 
 # wstunnel: download pre-built binary
 # wstunnel uses underscore in filename: linux_amd64, linux_arm64
-RUN ARCH=$(cat /tmp/arch) && \
+RUN --mount=type=bind,source=dockerfiles/fetch-verified.sh,target=/pins/fetch-verified.sh \
+    --mount=type=bind,source=dockerfiles/checksums/wstunnel.sha256,target=/pins/wstunnel.sha256 \
+    ARCH=$(cat /tmp/arch) && \
     echo "Downloading wstunnel for ${ARCH}..." && \
-    wget -qO- "https://github.com/erebe/wstunnel/releases/download/v${WSTUNNEL_VERSION}/wstunnel_${WSTUNNEL_VERSION}_linux_${ARCH}.tar.gz" | \
-    tar xz -C /usr/local/bin/ wstunnel && \
+    rc=0; sh /pins/fetch-verified.sh fetch /pins/wstunnel.sha256 "${WSTUNNEL_VERSION}" \
+        "https://github.com/erebe/wstunnel/releases/download/v${WSTUNNEL_VERSION}/wstunnel_${WSTUNNEL_VERSION}_linux_${ARCH}.tar.gz" \
+        /tmp/wstunnel.tar.gz || rc=$?; \
+    [ "$rc" -ne 1 ] || echo "wstunnel: checksum mismatch, SKIPPED (optional, the image still builds)"; \
+    { [ "$rc" -eq 0 ] && \
+    tar xzf /tmp/wstunnel.tar.gz -C /usr/local/bin/ wstunnel && \
+    rm -f /tmp/wstunnel.tar.gz && \
     chmod +x /usr/local/bin/wstunnel && \
-    echo "wstunnel ${WSTUNNEL_VERSION} installed (${ARCH})" || \
-    echo "wstunnel: download failed (optional, needed for WireGuard-wstunnel)"
+    echo "wstunnel ${WSTUNNEL_VERSION} installed (${ARCH})"; } || \
+    [ "$rc" -eq 1 ] || echo "wstunnel: download failed (optional, needed for WireGuard-wstunnel)"
 
 # snowflake-client is intentionally NOT bundled here. This image's job is to
 # validate a user's server-side bundle + net perms (moav test) and connect
@@ -196,35 +220,46 @@ RUN chmod +x /usr/local/bin/slipstream-client /usr/local/bin/slipstream-client-b
 # trusttunnel-client: download CLI client from TrustTunnelClient repo
 # TrustTunnelClient uses: linux-x86_64, linux-aarch64
 ARG TRUSTTUNNEL_CLIENT_VERSION=1.3.0
-RUN ARCH=$(cat /tmp/arch) && \
+RUN --mount=type=bind,source=dockerfiles/fetch-verified.sh,target=/pins/fetch-verified.sh \
+    --mount=type=bind,source=dockerfiles/checksums/trusttunnel-client.sha256,target=/pins/trusttunnel-client.sha256 \
+    ARCH=$(cat /tmp/arch) && \
     case "$ARCH" in \
         amd64) TT_ARCH="x86_64" ;; \
         arm64) TT_ARCH="aarch64" ;; \
         *) TT_ARCH="x86_64" ;; \
     esac && \
     echo "Downloading trusttunnel_client v${TRUSTTUNNEL_CLIENT_VERSION} for ${TT_ARCH}..." && \
-    wget -qO /tmp/tt.tar.gz \
-    "https://github.com/TrustTunnel/TrustTunnelClient/releases/download/v${TRUSTTUNNEL_CLIENT_VERSION}/trusttunnel_client-v${TRUSTTUNNEL_CLIENT_VERSION}-linux-${TT_ARCH}.tar.gz" && \
+    rc=0; sh /pins/fetch-verified.sh fetch /pins/trusttunnel-client.sha256 "${TRUSTTUNNEL_CLIENT_VERSION}" \
+        "https://github.com/TrustTunnel/TrustTunnelClient/releases/download/v${TRUSTTUNNEL_CLIENT_VERSION}/trusttunnel_client-v${TRUSTTUNNEL_CLIENT_VERSION}-linux-${TT_ARCH}.tar.gz" \
+        /tmp/tt.tar.gz || rc=$?; \
+    [ "$rc" -ne 1 ] || echo "trusttunnel_client: checksum mismatch, SKIPPED (optional, the image still builds)"; \
+    { [ "$rc" -eq 0 ] && \
     tar xzf /tmp/tt.tar.gz -C /tmp --strip-components=1 && \
     mv /tmp/trusttunnel_client /usr/local/bin/ && \
     chmod +x /usr/local/bin/trusttunnel_client && \
     /usr/local/bin/trusttunnel_client --version && \
     rm -rf /tmp/tt.tar.gz /tmp/*.md /tmp/LICENSE /tmp/*.sig && \
-    echo "trusttunnel_client v${TRUSTTUNNEL_CLIENT_VERSION} installed (${TT_ARCH})" || \
-    echo "trusttunnel_client: download failed (optional)"
+    echo "trusttunnel_client v${TRUSTTUNNEL_CLIENT_VERSION} installed (${TT_ARCH})"; } || \
+    [ "$rc" -eq 1 ] || echo "trusttunnel_client: download failed (optional)"
 
 # amneziawg: download awg-tools for AmneziaWG client support
 # Upstream ships this prebuilt awg for x86_64 only, so AmneziaWG cannot run here on
 # arm64 (known limitation, see CHANGELOG 2.5.0); revisit when an arm64 build exists.
 ARG AWGTOOLS_VERSION=3.1.20260812
-RUN cd /tmp && \
+RUN --mount=type=bind,source=dockerfiles/fetch-verified.sh,target=/pins/fetch-verified.sh \
+    --mount=type=bind,source=dockerfiles/checksums/amneziawg-tools.sha256,target=/pins/amneziawg-tools.sha256 \
+    cd /tmp && \
     echo "Downloading awg-tools v${AWGTOOLS_VERSION}..." && \
-    wget -qO awg-tools.zip "https://github.com/amnezia-vpn/amneziawg-tools/releases/download/v${AWGTOOLS_VERSION}/alpine-3.19-amneziawg-tools.zip" && \
+    rc=0; sh /pins/fetch-verified.sh fetch /pins/amneziawg-tools.sha256 "${AWGTOOLS_VERSION}" \
+        "https://github.com/amnezia-vpn/amneziawg-tools/releases/download/v${AWGTOOLS_VERSION}/alpine-3.19-amneziawg-tools.zip" \
+        awg-tools.zip || rc=$?; \
+    [ "$rc" -ne 1 ] || echo "awg-tools: checksum mismatch, SKIPPED (optional, the image still builds)"; \
+    { [ "$rc" -eq 0 ] && \
     unzip -j awg-tools.zip -d /usr/local/bin/ && \
     rm -f awg-tools.zip && \
     chmod +x /usr/local/bin/awg /usr/local/bin/awg-quick && \
-    echo "awg-tools v${AWGTOOLS_VERSION} installed" || \
-    echo "awg-tools: download failed (optional, needed for AmneziaWG)"
+    echo "awg-tools v${AWGTOOLS_VERSION} installed"; } || \
+    [ "$rc" -eq 1 ] || echo "awg-tools: download failed (optional, needed for AmneziaWG)"
 
 # Cleanup
 RUN rm -f /tmp/get-arch.sh /tmp/arch

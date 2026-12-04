@@ -19,14 +19,18 @@ WORKDIR /opt/trusttunnel
 # Map Docker arch to TrustTunnel arch naming
 # TARGETARCH: amd64, arm64
 # TrustTunnel: x86_64, aarch64
-RUN ARCH=$(case "${TARGETARCH}" in \
+# The tarball is checked against the sha256 pinned in dockerfiles/checksums/
+RUN --mount=type=bind,source=dockerfiles/fetch-verified.sh,target=/pins/fetch-verified.sh \
+    --mount=type=bind,source=dockerfiles/checksums/trusttunnel.sha256,target=/pins/trusttunnel.sha256 \
+    ARCH=$(case "${TARGETARCH}" in \
         amd64) echo "x86_64" ;; \
         arm64) echo "aarch64" ;; \
         *) echo "x86_64" ;; \
     esac) && \
     echo "Downloading TrustTunnel v${TRUSTTUNNEL_VERSION} for ${ARCH}..." && \
-    curl -L -o trusttunnel.tar.gz \
-        "https://github.com/TrustTunnel/TrustTunnel/releases/download/v${TRUSTTUNNEL_VERSION}/trusttunnel-v${TRUSTTUNNEL_VERSION}-linux-${ARCH}.tar.gz" && \
+    sh /pins/fetch-verified.sh fetch /pins/trusttunnel.sha256 "${TRUSTTUNNEL_VERSION}" \
+        "https://github.com/TrustTunnel/TrustTunnel/releases/download/v${TRUSTTUNNEL_VERSION}/trusttunnel-v${TRUSTTUNNEL_VERSION}-linux-${ARCH}.tar.gz" \
+        trusttunnel.tar.gz && \
     tar -xzf trusttunnel.tar.gz --strip-components=1 && \
     rm trusttunnel.tar.gz && \
     chmod +x trusttunnel_endpoint && \

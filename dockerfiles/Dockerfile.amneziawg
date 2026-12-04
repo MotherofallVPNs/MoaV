@@ -13,8 +13,11 @@ ENV GOPROXY=${GOPROXY} GOSUMDB=${GOSUMDB}
 
 RUN apk add --no-cache git gcc musl-dev make linux-headers
 
-# Build amneziawg-go
-RUN git clone --branch ${AMNEZIAWG_GO_VERSION} --depth 1 https://github.com/amnezia-vpn/amneziawg-go.git /src/go
+# Build amneziawg-go. Each tag must resolve to the commit pinned in dockerfiles/checksums/
+RUN --mount=type=bind,source=dockerfiles/fetch-verified.sh,target=/pins/fetch-verified.sh \
+    --mount=type=bind,source=dockerfiles/checksums/amneziawg-go.commit,target=/pins/amneziawg-go.commit \
+    git clone --branch ${AMNEZIAWG_GO_VERSION} --depth 1 https://github.com/amnezia-vpn/amneziawg-go.git /src/go && \
+    sh /pins/fetch-verified.sh commit /pins/amneziawg-go.commit "${AMNEZIAWG_GO_VERSION}" /src/go
 
 WORKDIR /src/go
 RUN --mount=type=cache,target=/go/pkg/mod \
@@ -22,7 +25,10 @@ RUN --mount=type=cache,target=/go/pkg/mod \
     go build -ldflags '-linkmode external -extldflags "-fno-PIC -static"' -o /usr/bin/amneziawg-go
 
 # Build awg-tools from source (ensures correct architecture)
-RUN git clone --branch v${AWGTOOLS_VERSION} --depth 1 https://github.com/amnezia-vpn/amneziawg-tools.git /src/tools
+RUN --mount=type=bind,source=dockerfiles/fetch-verified.sh,target=/pins/fetch-verified.sh \
+    --mount=type=bind,source=dockerfiles/checksums/amneziawg-tools.commit,target=/pins/amneziawg-tools.commit \
+    git clone --branch v${AWGTOOLS_VERSION} --depth 1 https://github.com/amnezia-vpn/amneziawg-tools.git /src/tools && \
+    sh /pins/fetch-verified.sh commit /pins/amneziawg-tools.commit "v${AWGTOOLS_VERSION}" /src/tools
 
 WORKDIR /src/tools/src
 RUN make && cp wg /usr/bin/awg

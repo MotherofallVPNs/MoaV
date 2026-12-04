@@ -11,6 +11,7 @@ state/
 certs/
 .moav_prereqs_ok
 .moav_apply.*
+.moav_build.blocked
 
 # Logs
 *.log

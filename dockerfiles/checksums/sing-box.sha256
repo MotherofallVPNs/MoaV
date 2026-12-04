@@ -1,0 +1,16 @@
+# sing-box release assets: <sha256>  <version>/<asset>
+# Checked by dockerfiles/fetch-verified.sh; see docs/devdocs/CHECKSUMS.md
+699a1b510aa4396b2176d32d1181920399ebf1e267835da6f3b598d0f7c24968  1.14.4/sing-box-1.14.4-linux-amd64.tar.gz
+436441f76ee2f7fe21b5b2d426d3cb261a480455a704865789ad533e4273ec26  1.14.4/sing-box-1.14.4-linux-arm64.tar.gz
+fd164ed45ebc784f657a3e1d0e0ad0f68afdcff864ee57122c2cfed3ddb80a00  1.14.4/sing-box-1.14.4-linux-armv7.tar.gz
+8f7c5f0651238850d96a0e488e5473cd77ec1a0098f63942e943f475a12057ca  1.14.4/sing-box-1.14.4-linux-amd64-musl.tar.gz
+b95e25f921dc5e17a4cf13327243d1177642c7e35425bf5372862c477c359f56  1.14.4/sing-box-1.14.4-linux-arm64-musl.tar.gz
+eae86b9b033bba50b7c44ab719e4bfac0aca05efd28483390ed3aa510f32db25  1.14.4/sing-box-1.14.4-darwin-amd64.tar.gz
+0d8c7f5ed5d587b0f1a5e9772a708ec3bfa4ac4c9329604b01d8d9c2ba406838  1.14.4/sing-box-1.14.4-darwin-arm64.tar.gz
+273e16c1c7881bee94d71e2e38f5bbb5e14971995fd8dd4e145394bf6d23311b  1.14.6/sing-box-1.14.6-linux-amd64.tar.gz
+7c38264607307de3d2d715f231833b329d84720da4cfd820400ff7ec7ca0d5ea  1.14.6/sing-box-1.14.6-linux-arm64.tar.gz
+ab9352bdabcd481258566fef3dccc7738e8b022cef99993c707d0225be21466d  1.14.6/sing-box-1.14.6-linux-armv7.tar.gz
+002ddb6a750f9de0b4d3b6bfc57e4df1e94a14462754e9f3475ed3d2df95f0ab  1.14.6/sing-box-1.14.6-linux-amd64-musl.tar.gz
+60c04cc75eabc33a5fa4ca48ec2a73b6276be7e2d295615cc16f516efaec0f8a  1.14.6/sing-box-1.14.6-linux-arm64-musl.tar.gz
+7613bc6d825c402a56fcce8ea00ac3abd31aacfaf85980c071a990e26f6d9c79  1.14.6/sing-box-1.14.6-darwin-amd64.tar.gz
+86846438c4e4f1ae15dacf3567fe8cedbc33381162d0a474d921755683aa8174  1.14.6/sing-box-1.14.6-darwin-arm64.tar.gz

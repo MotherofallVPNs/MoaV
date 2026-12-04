@@ -36,12 +36,19 @@ url="https://github.com/SagerNet/sing-box/releases/download/v${VER}/${asset}"
 cache="${SINGBOX_BIN_CACHE:-/tmp/singbox-bin-cache}"; mkdir -p "$cache"
 bin="$cache/sing-box-${VER}-${os}-${arch}"
 if [ ! -x "$bin" ]; then
-    tmp="$(mktemp -d)"; got=""
+    # Same pinned-sha256 download the Dockerfiles use; 4 = download failed.
+    tmp="$(mktemp -d)"; rc=4
     for _ in 1 2 3; do
-        if curl -fsSL --retry 2 -o "$tmp/sb.tar.gz" "$url"; then got=1; break; fi
+        sh "$ROOT/dockerfiles/fetch-verified.sh" fetch "$ROOT/dockerfiles/checksums/sing-box.sha256" \
+            "$VER" "$url" "$tmp/sb.tar.gz"; rc=$?
+        [ "$rc" -eq 4 ] || break
         sleep 2
     done
-    if [ -z "$got" ]; then
+    if [ "$rc" -ne 0 ] && [ "$rc" -ne 4 ]; then
+        rm -rf "$tmp"; bad "sing-box $VER tarball failed its pinned sha256 check"
+        echo "FAILED (1 failed, $pass passed)"; exit 1
+    fi
+    if [ "$rc" -eq 4 ]; then
         rm -rf "$tmp"
         if [ -n "${CI:-}" ]; then bad "could not download $url"; echo "FAILED (1 failed, $pass passed)"; exit 1; fi
         skip "no network to fetch sing-box (static test still covers you)"; echo "PASSED (skipped)"; exit 0
