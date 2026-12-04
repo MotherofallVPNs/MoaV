@@ -1,0 +1,4 @@
+# prometheus release assets: <sha256>  <version>/<asset>
+# Checked by dockerfiles/fetch-verified.sh; see docs/devdocs/CHECKSUMS.md
+68727009472a2c02e1ff7f062fd5b3e637285bffc8fc2d340c76fb449d6e0f34  3.16.0/prometheus-3.16.0.linux-amd64.tar.gz
+fd8571b8162f4020232d886f17340bcf92e1722985ae3b4c1d096157826c0fbe  3.16.0/prometheus-3.16.0.linux-arm64.tar.gz

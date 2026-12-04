@@ -44,13 +44,13 @@ build_services() {
         a|A)
             echo ""
             info "Building all services..."
-            compose_build --profile all build
+            build_isolated "--profile all" ""
             success "Build complete!"
             ;;
         n|N)
             echo ""
             info "Building all services (no cache)..."
-            compose_build --profile all build --no-cache
+            build_isolated "--profile all" "--no-cache"
             success "Build complete!"
             ;;
         0|"")
@@ -62,8 +62,7 @@ build_services() {
                 local service="${services_array[$idx]}"
                 echo ""
                 info "Building $service..."
-                compose_build build "$service"
-                success "$service built!"
+                build_isolated "" "" "$service"
             else
                 warn "Invalid choice"
             fi
@@ -101,6 +100,130 @@ compose_build() {
     else
         docker compose "$@"
     fi
+}
+
+# --- Pinned-checksum failures ------------------------------------------------
+# A build artifact that does not match its pin (dockerfiles/fetch-verified.sh)
+# stops that one image. `moav build` records it here and carries on with the
+# rest; `moav start` leaves the service out, `moav doctor checksums` and
+# `moav status` show why. One "service|MOAV-CHECKSUM-MISMATCH ..." line each.
+BUILD_BLOCKED_FILE="${BUILD_BLOCKED_FILE:-$SCRIPT_DIR/.moav_build.blocked}"
+
+build_blocked_list() {
+    [[ -s "$BUILD_BLOCKED_FILE" ]] || return 0
+    cut -d'|' -f1 "$BUILD_BLOCKED_FILE" | sort -u
+}
+
+build_blocked_detail() { # <service>
+    [[ -s "$BUILD_BLOCKED_FILE" ]] || return 0
+    awk -F'|' -v s="$1" '$1 == s { sub(/^[^|]*\|/, ""); print; exit }' "$BUILD_BLOCKED_FILE"
+}
+
+_build_blocked_set() { # <service> <marker line>
+    _build_blocked_clear "$1"
+    printf '%s|%s\n' "$1" "$2" >> "$BUILD_BLOCKED_FILE" 2>/dev/null \
+        || warn "Could not write $BUILD_BLOCKED_FILE"
+}
+
+_build_blocked_clear() { # <service>...
+    [[ -s "$BUILD_BLOCKED_FILE" ]] || return 0
+    local svc tmp="${BUILD_BLOCKED_FILE}.tmp.$$"
+    cp "$BUILD_BLOCKED_FILE" "$tmp" 2>/dev/null || return 0
+    for svc in "$@"; do
+        awk -F'|' -v s="$svc" '$1 != s' "$tmp" > "$tmp.n" && mv -f "$tmp.n" "$tmp"
+    done
+    if [[ -s "$tmp" ]]; then mv -f "$tmp" "$BUILD_BLOCKED_FILE"; else rm -f "$tmp" "$BUILD_BLOCKED_FILE"; fi
+}
+
+# One line per blocked image: service, artifact, version, expected and actual.
+build_blocked_report() { # <service>...
+    local svc detail
+    echo ""
+    echo -e "${RED}━━━ CHECKSUM MISMATCH: $# image(s) NOT built ━━━${NC}"
+    for svc in "$@"; do
+        detail=$(build_blocked_detail "$svc")
+        echo -e "  ${RED}✗${NC} ${WHITE}${svc}${NC}: ${detail#MOAV-CHECKSUM-MISMATCH }"
+    done
+    echo "  A downloaded file did not match the hash pinned for it in dockerfiles/checksums/."
+    echo "  Only these images were held back; everything else built and starts as usual."
+    echo "  A container already running keeps its previous image."
+    echo -e "  Details and the fix: ${CYAN}moav doctor checksums${NC}"
+    echo ""
+}
+
+# Component versions in .env with no pin: "component version" per line. They
+# build unverified (a warning, never a failure). Offline, reads the pin files.
+checksum_unpinned_versions() {
+    local script="$SCRIPT_DIR/scripts/update-checksums.sh" env_file="$SCRIPT_DIR/.env"
+    [[ -f "$script" && -f "$env_file" ]] || return 0
+    # --check exits 1 when something is unpinned: that is the answer, not an error.
+    { bash "$script" --check --env "$env_file" 2>/dev/null || true; } \
+        | awk '$1 == "missing" { f = $2; sub(/\.(sha256|commit):$/, "", f); v = $3; sub(/\/.*/, "", v); print f " " v }' \
+        | sort -u
+}
+
+checksum_unpinned_warning() {
+    local unpinned
+    unpinned=$(checksum_unpinned_versions)
+    [[ -n "$unpinned" ]] || return 0
+    warn "No pinned checksum for these versions in .env; they build, but UNVERIFIED:"
+    while IFS= read -r line; do echo -e "    ${YELLOW}○${NC} $line"; done <<< "$unpinned"
+    echo -e "  ${DIM}To verify them, use the .env.example versions ('moav update' offers it). See: moav doctor checksums${NC}"
+}
+
+# Services with a build: section, for <profile flags>.
+_buildable_services() {
+    # shellcheck disable=SC2086  # a word list of --profile flags
+    docker compose $1 config --format json 2>/dev/null \
+        | jq -r '.services | to_entries[] | select(.value.build != null) | .key' 2>/dev/null \
+        || docker compose $1 config --services 2>/dev/null
+}
+
+# Build <services> (all buildable ones of <profile flags> when none are given).
+# On a failure, each one is built again on its own (what already built is a
+# cache hit) to find which failed. An image stopped by a checksum mismatch is
+# recorded and skipped, so it never fails the build; any other failure does.
+build_isolated() { # <profile flags> <--no-cache or ""> [service...]
+    local pflags="$1" no_cache="$2"
+    shift 2
+    local svcs=("$@")
+    # shellcheck disable=SC2086
+    if compose_build $pflags build $no_cache ${svcs[@]+"${svcs[@]}"}; then
+        if [[ ${#svcs[@]} -eq 0 ]]; then
+            # shellcheck disable=SC2046
+            _build_blocked_clear $(_buildable_services "$pflags")
+        else
+            _build_blocked_clear "${svcs[@]}"
+        fi
+        return 0
+    fi
+    if [[ ${#svcs[@]} -eq 0 ]]; then
+        read -ra svcs <<< "$(_buildable_services "$pflags" | tr '\n' ' ')"
+    fi
+    # Nothing to retry one by one: the failure stands.
+    [[ ${#svcs[@]} -gt 0 ]] || return 1
+    warn "Build failed. Building each image on its own to find which one failed..."
+    local svc log line failed=() blocked=()
+    log=$(mktemp "${TMPDIR:-/tmp}/moav-build.XXXXXX")
+    for svc in ${svcs[@]+"${svcs[@]}"}; do
+        # shellcheck disable=SC2086
+        # A subshell with pipefail: the build's status, not tee's, whatever the caller set.
+        if (set -o pipefail; compose_build $pflags build $no_cache "$svc" 2>&1 | tee "$log"); then
+            _build_blocked_clear "$svc"
+        elif line=$(grep -m1 -o 'MOAV-CHECKSUM-MISMATCH.*' "$log"); then
+            _build_blocked_set "$svc" "$line"
+            blocked+=("$svc")
+        else
+            failed+=("$svc")
+        fi
+    done
+    rm -f "$log"
+    [[ ${#blocked[@]} -eq 0 ]] || build_blocked_report "${blocked[@]}"
+    if [[ ${#failed[@]} -gt 0 ]]; then
+        error "Build failed for: ${failed[*]}"
+        return 1
+    fi
+    return 0
 }
 
 show_build_help() {
@@ -190,6 +313,9 @@ cmd_build() {
         return $?
     fi
 
+    checksum_unpinned_warning
+
+    local build_rc=0
     if [[ ${#services_args[@]} -eq 0 ]] || [[ "${services_args[0]}" == "all" ]]; then
         info "Building all services${no_cache:+ (no cache)}..."
         # Go services compile from source and download modules from proxy.golang.org.
@@ -209,15 +335,16 @@ cmd_build() {
         for svc in $go_services; do
             if echo "$buildable_services" | grep -q "^${svc}$"; then
                 info "  Building ${svc}..."
-                compose_build --profile all build $no_cache "$svc"
+                build_isolated "--profile all" "$no_cache" "$svc" || return 1
             fi
         done
 
         # Phase 2: Build remaining buildable services in parallel
         remaining_services=$(echo "$buildable_services" | grep -vE "^($(echo $go_services | tr ' ' '|'))$" | tr '\n' ' ')
         info "Phase 2/2: Building remaining services ($(echo $remaining_services | wc -w | tr -d ' ') services)..."
-        compose_build --profile all build $no_cache $remaining_services
-        success "All services built!"
+        # shellcheck disable=SC2086  # a word list of service names
+        build_isolated "--profile all" "$no_cache" $remaining_services || return 1
+        _build_done_message 0 "All services built!"
     else
         # Each argument is a compose profile (or an alias of one) or a service.
         local matched_profiles=()
@@ -248,8 +375,9 @@ cmd_build() {
         # Build matched profiles
         for profile in "${matched_profiles[@]}"; do
             info "Building $profile profile${no_cache:+ (no cache)}..."
-            compose_build --profile "$profile" build $no_cache
-            success "Profile $profile built!"
+            # Only a failure that is not a checksum mismatch stops here.
+            build_isolated "--profile $profile" "$no_cache" || return 1
+            _build_done_message 0 "Profile $profile built!"
         done
 
         # Build remaining services (non-profile args)
@@ -272,13 +400,13 @@ cmd_build() {
                 # Build compose services normally
                 if [[ ${#compose_services[@]} -gt 0 ]]; then
                     info "Building: ${compose_services[*]}${no_cache:+ (no cache)}"
-                    compose_build --profile all build $no_cache "${compose_services[@]}"
-                    success "Build complete!"
+                    build_isolated "--profile all" "$no_cache" "${compose_services[@]}" || return 1
+                    _build_done_message 0 "Build complete!"
                 fi
                 # Auto-redirect image-only services to local build
                 if [[ ${#local_services[@]} -gt 0 ]]; then
                     info "Building locally: ${local_services[*]} (image-only services)"
-                    build_local_images "$no_cache" "${local_services[@]}"
+                    build_local_images "$no_cache" "${local_services[@]}" || build_rc=1
                 fi
             fi
         fi
@@ -291,6 +419,20 @@ cmd_build() {
     fi
 
     prune_build_cache
+    return "$build_rc"
+}
+
+# "All built", or which images a checksum mismatch held back (never a failure).
+_build_done_message() { # <rc> <message>
+    [[ "$1" -eq 0 ]] || return 0
+    local blocked
+    blocked=$(build_blocked_list | tr '\n' ' ')
+    if [[ -n "${blocked// /}" ]]; then
+        warn "Built, except images held back by a checksum mismatch: ${blocked% }"
+        echo -e "  ${DIM}They stay unavailable until fixed: moav doctor checksums${NC}"
+    else
+        success "$2"
+    fi
 }
 
 # Bound the BuildKit cache after a build. On the bitchat upgrade it had grown to
@@ -359,7 +501,8 @@ build_local_images() {
     shift
     local services_to_build=("$@")
     local env_file=".env"
-    local built_count=0
+    local built_count=0 failed_count=0 blocked=() line log
+    log=$(mktemp "${TMPDIR:-/tmp}/moav-build.XXXXXX")
 
     umask 022   # as in compose_build: this is the other `docker build` path
     repair_checkout_perms
@@ -380,8 +523,8 @@ build_local_images() {
         # First, build all services that use docker-compose build
         echo "Step 1: Building all docker-compose services..."
         echo ""
-        if compose_build --profile all build $no_cache; then
-            success "Docker-compose services built!"
+        if build_isolated "--profile all" "$no_cache"; then
+            _build_done_message 0 "Docker-compose services built!"
         else
             error "Failed to build some docker-compose services"
         fi
@@ -433,23 +576,36 @@ build_local_images() {
         fi
 
         info "Building $service ($description)${version_value:+ v$version_value}..."
-        if docker build $no_cache $build_args -f "$dockerfile" -t "$image_tag" .; then
+        # BuildKit: the Dockerfiles bind-mount their checksum pins (RUN --mount).
+        if (set -o pipefail
+            DOCKER_BUILDKIT=1 docker build $no_cache $build_args -f "$dockerfile" -t "$image_tag" . 2>&1 | tee "$log"); then
             success "$service built: $image_tag"
             built_count=$((built_count + 1))
+            _build_blocked_clear "$service"
 
             # Update .env to use local image
             if [[ -f "$env_file" ]] && [[ -n "$image_env_var" ]]; then
                 update_env_var "$env_file" "$image_env_var" "$image_tag"
             fi
+        elif line=$(grep -m1 -o 'MOAV-CHECKSUM-MISMATCH.*' "$log"); then
+            # .env keeps the image it had (the upstream one, or the last local build).
+            _build_blocked_set "$service" "$line"
+            blocked+=("$service")
         else
             error "Failed to build $service"
+            failed_count=$((failed_count + 1))
         fi
         echo ""
     done
+    rm -f "$log"
 
-    if [[ $built_count -eq 0 ]]; then
+    [[ ${#blocked[@]} -eq 0 ]] || build_blocked_report "${blocked[@]}"
+    if [[ $built_count -eq 0 && $failed_count -gt 0 ]]; then
         error "No images were built successfully"
         return 1
+    fi
+    if [[ $built_count -eq 0 ]]; then
+        return 0
     fi
 
     success "$built_count local image(s) built successfully!"

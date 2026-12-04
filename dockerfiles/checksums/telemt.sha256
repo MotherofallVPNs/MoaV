@@ -1,0 +1,4 @@
+# telemt release assets: <sha256>  <version>/<asset>
+# Checked by dockerfiles/fetch-verified.sh; see docs/devdocs/CHECKSUMS.md
+f1591635849e0aad31f147692b21726da2f49499aae3ece79f8760c92925133a  3.5.17/telemt-x86_64-linux-musl.tar.gz
+c80b0159b41cf410b2a87cf62676d67a16a537bd7207602b60dd9ce56e14d1f6  3.5.17/telemt-aarch64-linux-musl.tar.gz

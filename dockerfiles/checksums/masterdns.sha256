@@ -1,0 +1,4 @@
+# masterdns release assets: <sha256>  <version>/<asset>
+# Checked by dockerfiles/fetch-verified.sh; see docs/devdocs/CHECKSUMS.md
+3ee8168c101ad80a1cd3ef427228f3398c7e6a8a118d411b81eda94c8f8785e6  2026.11.18.210322-7198b45/MasterDnsVPN_Server_Linux_AMD64.tar.gz
+f11d4db086e700edbed4597ab8882ff2e300974bbb22b1bc4b66218ce726f3ee  2026.11.18.210322-7198b45/MasterDnsVPN_Server_Linux_ARM64.tar.gz

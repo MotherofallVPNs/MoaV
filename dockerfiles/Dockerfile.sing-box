@@ -17,8 +17,12 @@ RUN groupadd -r moav && useradd -r -g moav moav
 
 WORKDIR /app
 
-# Download pre-built binary
-RUN curl -L -o sing-box.tar.gz "https://github.com/SagerNet/sing-box/releases/download/v${SINGBOX_VERSION}/sing-box-${SINGBOX_VERSION}-linux-${TARGETARCH}.tar.gz" && \
+# Download pre-built binary, checked against the sha256 pinned in dockerfiles/checksums/
+RUN --mount=type=bind,source=dockerfiles/fetch-verified.sh,target=/pins/fetch-verified.sh \
+    --mount=type=bind,source=dockerfiles/checksums/sing-box.sha256,target=/pins/sing-box.sha256 \
+    sh /pins/fetch-verified.sh fetch /pins/sing-box.sha256 "${SINGBOX_VERSION}" \
+        "https://github.com/SagerNet/sing-box/releases/download/v${SINGBOX_VERSION}/sing-box-${SINGBOX_VERSION}-linux-${TARGETARCH}.tar.gz" \
+        sing-box.tar.gz && \
     tar -xzf sing-box.tar.gz && \
     mv sing-box-${SINGBOX_VERSION}-linux-${TARGETARCH}/sing-box /usr/local/bin/sing-box && \
     chmod +x /usr/local/bin/sing-box && \

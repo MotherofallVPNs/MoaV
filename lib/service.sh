@@ -716,12 +716,47 @@ disabled_compose_services() {
     echo "${out[*]}"
 }
 
-# `docker compose <profiles> up` args: the profiles' services minus disabled ones.
-# Prints nothing if nothing is excluded (plain `up` keeps compose's own ordering).
+# Services a checksum mismatch kept from building (lib/build.sh records them)
+# that have no earlier image to run, plus whatever depends on them. `moav start`
+# leaves these out rather than let compose retry the build and fail everything.
+# A blocked service that still has its previous image keeps running on it.
+build_blocked_unavailable() { # <profile flags>
+    local file="${BUILD_BLOCKED_FILE:-$SCRIPT_DIR/.moav_build.blocked}"
+    [[ -s "$file" ]] || return 0
+    local cfg project svc img out=() more
+    # shellcheck disable=SC2086  # a word list of --profile flags
+    if ! command -v jq >/dev/null 2>&1 \
+       || ! cfg=$(docker compose ${1:---profile all} config --format json 2>/dev/null); then
+        cut -d'|' -f1 "$file" | sort -u | tr '\n' ' '
+        return 0
+    fi
+    project=$(jq -r '.name // "moav"' <<< "$cfg")
+    for svc in $(cut -d'|' -f1 "$file" | sort -u); do
+        jq -e --arg s "$svc" '.services[$s]' >/dev/null 2>&1 <<< "$cfg" || continue
+        img=$(jq -r --arg s "$svc" --arg p "$project" '.services[$s].image // ($p + "-" + $s)' <<< "$cfg")
+        docker image inspect "$img" >/dev/null 2>&1 && continue
+        out+=("$svc")
+    done
+    [[ ${#out[@]} -gt 0 ]] || return 0
+    while :; do
+        more=$(jq -r --argjson out "$(printf '%s\n' "${out[@]}" | jq -R . | jq -s .)" \
+            '[.services | to_entries[]
+              | select((.value.depends_on // {}) | keys | any(. as $k | $out | index($k)))
+              | .key] - $out | .[]' <<< "$cfg" 2>/dev/null) || more=""
+        [[ -n "$more" ]] || break
+        # shellcheck disable=SC2206  # service names, one word each
+        out+=($more)
+    done
+    echo "${out[*]}"
+}
+
+# `docker compose <profiles> up` args: the profiles' services minus disabled ones
+# and checksum-blocked ones. Prints nothing if nothing is excluded (plain `up`
+# keeps compose's own ordering).
 compose_up_services() {
     local profiles="$1" env_file="${2:-$SCRIPT_DIR/.env}"
     local skip all kept=() s
-    skip=" $(disabled_compose_services "$env_file") "
+    skip=" $(disabled_compose_services "$env_file") $(build_blocked_unavailable "$profiles") "
     [[ "$skip" =~ [a-z] ]] || return 0
     # shellcheck disable=SC2086  # $profiles is a word list of --profile flags
     all=$(docker compose $profiles config --services 2>/dev/null) || return 0
@@ -740,7 +775,14 @@ compose_up_enabled() {
         docker compose $profiles up -d --remove-orphans
         return
     fi
-    info "Not starting disabled services: $(disabled_compose_services "$env_file")"
+    local disabled blocked
+    disabled=$(disabled_compose_services "$env_file")
+    blocked=$(build_blocked_unavailable "$profiles")
+    [[ -z "$disabled" ]] || info "Not starting disabled services: $disabled"
+    if [[ -n "$blocked" ]]; then
+        warn "Not starting (image held back by a checksum mismatch): $blocked"
+        echo -e "  ${DIM}Everything else starts. Why and how to fix: moav doctor checksums${NC}"
+    fi
     # An upgraded install still has the old Slipstream container, now unrouted.
     if [[ " $(disabled_compose_services "$env_file") " == *" slipstream "* ]]; then
         docker compose --profile all rm -sf slipstream >/dev/null 2>&1 || true
@@ -1358,8 +1400,8 @@ cmd_profiles() {
             echo ""
             if confirm "Build selected services now?" "n"; then
                 info "Building..."
-                compose_build $SELECTED_PROFILE_STRING build
-                success "Build complete!"
+                build_isolated "$SELECTED_PROFILE_STRING" ""
+                _build_done_message 0 "Build complete!"
             fi
         fi
     fi
@@ -1462,6 +1504,19 @@ cmd_start() {
 
         # If we have individual services but no profiles, figure out which profiles they need
         if [[ -n "$individual_services" ]] && [[ -z "$profiles" ]]; then
+            local _blocked _svc _keep=""
+            _blocked=" $(build_blocked_unavailable "--profile all") "
+            for _svc in $individual_services; do
+                if [[ "$_blocked" == *" $_svc "* ]]; then
+                    warn "Not starting $_svc: its image was held back by a checksum mismatch (moav doctor checksums)"
+                else
+                    _keep+="$_svc "
+                fi
+            done
+            individual_services="$_keep"
+            if [[ -z "${individual_services// /}" ]]; then
+                return 0
+            fi
             info "Starting individual services: $individual_services"
             ensure_perms_repaired
             docker compose --profile all up -d $individual_services
@@ -1928,6 +1983,8 @@ status_json() {
     printf '  "admin_port": %s,\n' "$admin_port"
     printf '  "grafana_port": %s,\n' "$grafana_port"
     printf '  "default_profiles": %s,\n' "$(json_str_array $(get_default_profiles))"
+    # shellcheck disable=SC2046  # service names
+    printf '  "checksum_blocked": %s,\n' "$(json_str_array $(build_blocked_list))"
     printf '  "services": [%s\n  ]\n}\n' "$services_out"
 }
 
@@ -1957,6 +2014,13 @@ cmd_status() {
     echo -e "${WHITE}━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━${NC}"
 
     show_status
+
+    local blocked
+    blocked=$(build_blocked_list | tr '\n' ' ')
+    if [[ -n "${blocked// /}" ]]; then
+        echo ""
+        echo -e "  ${RED}✗ Held back by a checksum mismatch:${NC} ${blocked% }  ${DIM}(moav doctor checksums)${NC}"
+    fi
 
     # Show admin and grafana URLs if running
     local running=$(get_running_services)

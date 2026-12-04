@@ -1,0 +1,4 @@
+# cadvisor release assets: <sha256>  <version>/<asset>
+# Checked by dockerfiles/fetch-verified.sh; see docs/devdocs/CHECKSUMS.md
+6d7cbf3324c48bc122cd246845cb0ae682fa32145e80c8bc37f3a6f6047e97a3  0.61.1/cadvisor-v0.61.1-linux-amd64
+da34d792f8fc91668b296a8e47c0b4588f52a9016c808024f7943b48186b7769  0.61.1/cadvisor-v0.61.1-linux-arm64

@@ -326,6 +326,10 @@ check_component_versions() {
         "GOOSERELAY_VERSION"
         "AMNEZIAWG_GO_VERSION"
         "AWGTOOLS_VERSION"
+        "PROMETHEUS_VERSION"
+        "GRAFANA_VERSION"
+        "NODE_EXPORTER_VERSION"
+        "CADVISOR_VERSION"
     )
 
     local updates_available=()
@@ -364,6 +368,16 @@ check_component_versions() {
                 AMNEZIAWG_GO_VERSION|AWGTOOLS_VERSION)
                     if [[ ! " ${services_to_rebuild[*]} " =~ " amneziawg " ]]; then
                         services_to_rebuild+=("amneziawg")
+                    fi
+                    ;;
+                PROMETHEUS_VERSION|GRAFANA_VERSION|NODE_EXPORTER_VERSION|CADVISOR_VERSION)
+                    # Only `moav build --local` uses these; the pulled images are
+                    # digest-pinned in docker-compose.yml. Rebuild only a local one.
+                    local mon="${var%_VERSION}" image_var
+                    mon=$(tr 'A-Z_' 'a-z-' <<< "$mon")
+                    image_var="IMAGE_${var%_VERSION}"
+                    if [[ "$(get_env_val "$image_var" "$env_file")" == "moav-${mon}:local" ]]; then
+                        services_to_rebuild+=("$mon")
                     fi
                     ;;
             esac

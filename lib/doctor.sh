@@ -721,6 +721,8 @@ doctor_check_services() {
     running_services=$(docker compose ps --services --filter "status=running" 2>/dev/null || echo "")
     local restarting_services
     restarting_services=$(docker compose ps --services --filter "status=restarting" 2>/dev/null || echo "")
+    local blocked
+    blocked=$(build_blocked_list | tr '\n' ' ')
 
     for enable_var in "${!service_map[@]}"; do
         local svc="${service_map[$enable_var]}"
@@ -728,7 +730,11 @@ doctor_check_services() {
         enabled=$(get_env_val "$enable_var" "$env_file" "true")
 
         if [[ "$enabled" == "true" ]]; then
-            if echo "$restarting_services" | grep -qw "$svc"; then
+            if [[ " $blocked " == *" $svc "* ]] && ! echo "$running_services" | grep -qw "$svc"; then
+                echo -e "    ${RED}✗${NC} $svc — unavailable: image held back by a checksum mismatch"
+                echo -e "      ${DIM}Details: moav doctor checksums${NC}"
+                pass=false
+            elif echo "$restarting_services" | grep -qw "$svc"; then
                 echo -e "    ${RED}✗${NC} $svc — enabled but crash-looping (restarting)"
                 echo -e "      ${DIM}Check logs: moav logs $svc${NC}"
                 pass=false
@@ -1236,6 +1242,46 @@ doctor_check_cert() {
     return "$rc"
 }
 
+# Build artifacts vs the hashes pinned in dockerfiles/checksums/. FAIL: an image
+# a mismatch held back (the service is unavailable; everything else runs).
+# WARN: a version in .env with no pin, which builds but is not verified.
+doctor_check_checksums() {
+    local rc=0 svc detail unpinned running
+    local blocked
+    blocked=$(build_blocked_list)
+    running=$(docker compose ps --services --filter "status=running" 2>/dev/null || true)
+    if [[ -n "$blocked" ]]; then
+        while IFS= read -r svc; do
+            detail=$(build_blocked_detail "$svc")
+            detail="${detail#MOAV-CHECKSUM-MISMATCH }"
+            if grep -qxF -- "$svc" <<< "$running"; then
+                echo -e "    ${RED}✗${NC} $svc — new image held back, still running its previous image"
+            else
+                echo -e "    ${RED}✗${NC} $svc — unavailable: image held back by a checksum mismatch"
+            fi
+            echo -e "      ${DIM}${detail}${NC}"
+        done <<< "$blocked"
+        echo -e "      ${DIM}A downloaded file did not match the hash pinned in this checkout. Do not re-pin${NC}"
+        echo -e "      ${DIM}to make it build: check the upstream release page first. A re-published asset is${NC}"
+        echo -e "      ${DIM}fixed by a MoaV update ('moav update', then 'moav apply'); otherwise report it at${NC}"
+        echo -e "      ${DIM}github.com/MotherofallVPNs/MoaV/issues. The next successful 'moav build' clears this.${NC}"
+        rc=1
+    else
+        echo -e "    ${GREEN}✓${NC} No image held back by a checksum mismatch"
+    fi
+
+    unpinned=$(checksum_unpinned_versions)
+    if [[ -n "$unpinned" ]]; then
+        echo -e "    ${YELLOW}○${NC} Versions in .env with no pinned checksum (they build, unverified):"
+        while IFS= read -r line; do echo -e "      $line"; done <<< "$unpinned"
+        echo -e "      ${DIM}Use the .env.example versions to verify them ('moav update' offers it).${NC}"
+        [[ $rc -eq 0 ]] && rc=2
+    else
+        echo -e "    ${GREEN}✓${NC} Every component version in .env has a pinned checksum"
+    fi
+    return "$rc"
+}
+
 # Registry of diagnostic checks: "<name>:<description>" -> doctor_check_<name>.
 # Lives with cmd_doctor (it was briefly carried along by the nettune extraction).
 DOCTOR_CHECKS=(
@@ -1245,6 +1291,7 @@ DOCTOR_CHECKS=(
     "logs:Check container log file sizes (offers to truncate oversized)"
     "dns:Check DNS records for enabled protocols"
     "services:Check running services vs enabled config"
+    "checksums:Check images held back by a checksum mismatch, and unpinned versions"
     "config:Check config files and keys from bootstrap"
     "perms:Check the checkout and built images are readable by non-root containers (--fix repairs)"
     "ports:Check required ports are available"

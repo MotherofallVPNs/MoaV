@@ -68,6 +68,10 @@ jobs:
         run: bash tests/singbox-state-readonly-test.sh
       - name: sing-box config valid JSON + 1.14 compatibility
         run: bash tests/singbox-config-valid-test.sh
+      - name: pinned checksums for downloaded build artifacts
+        run: bash tests/checksums-test.sh
+      - name: a checksum mismatch holds back one image, never the build or start
+        run: bash tests/checksum-softfail-test.sh
       - name: sing-box real-binary check + format (pinned version)
         run: bash tests/singbox-check-test.sh
       - name: egress isolation (private/infra ranges blocked by default)

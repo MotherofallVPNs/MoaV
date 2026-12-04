@@ -20,9 +20,14 @@ RUN apk add --no-cache \
 
 # Download pre-built cAdvisor binary from GitHub releases
 # Auto-detect architecture if TARGETARCH not provided by buildkit
-RUN ARCH="${TARGETARCH:-$(uname -m | sed 's/x86_64/amd64/; s/aarch64/arm64/')}" && \
+# The binary is checked against the sha256 pinned in dockerfiles/checksums/
+RUN --mount=type=bind,source=dockerfiles/fetch-verified.sh,target=/pins/fetch-verified.sh \
+    --mount=type=bind,source=dockerfiles/checksums/cadvisor.sha256,target=/pins/cadvisor.sha256 \
+    ARCH="${TARGETARCH:-$(uname -m | sed 's/x86_64/amd64/; s/aarch64/arm64/')}" && \
     echo "Downloading cAdvisor v${CADVISOR_VERSION} for ${ARCH}..." && \
-    wget "https://github.com/google/cadvisor/releases/download/v${CADVISOR_VERSION}/cadvisor-v${CADVISOR_VERSION}-linux-${ARCH}" -O /usr/bin/cadvisor && \
+    sh /pins/fetch-verified.sh fetch /pins/cadvisor.sha256 "${CADVISOR_VERSION}" \
+        "https://github.com/google/cadvisor/releases/download/v${CADVISOR_VERSION}/cadvisor-v${CADVISOR_VERSION}-linux-${ARCH}" \
+        /usr/bin/cadvisor && \
     chmod +x /usr/bin/cadvisor
 
 EXPOSE 8080

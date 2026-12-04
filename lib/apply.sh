@@ -60,6 +60,8 @@ show_apply_help() {
     echo "  11  bootstrap failed, nothing was restarted"
     echo "  12  regenerate-users failed; services were still started on the new images"
     echo "  13  start failed"
+    echo "  An image held back by a checksum mismatch is not a failure: the rest is"
+    echo "  applied, '[moav-apply] blocked=...' names it and --status lists it."
     echo "  130 / 143  interrupted (SIGINT / SIGTERM)"
     echo ""
     echo "Detached (survives the SSH session):"
@@ -85,6 +87,7 @@ _apply_write_status() { # <state>
         printf 'pid=%s\n' "$$"
         printf 'started=%s\n' "${APPLY_STARTED:-}"
         printf 'updated=%s\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+        printf 'blocked=%s\n' "${APPLY_BLOCKED:-}"
     } > "$tmp" 2>/dev/null; then
         mv -f "$tmp" "$APPLY_STATUS_FILE" 2>/dev/null || rm -f "$tmp" 2>/dev/null || true
     fi
@@ -172,7 +175,7 @@ apply_status() { # [--json]
 
     if [[ "${1:-}" != "--json" ]]; then
         echo "state=$state"
-        for k in exit step steps step_name scope pid started updated; do
+        for k in exit step steps step_name scope pid started updated blocked; do
             echo "$k=${st[$k]:-}"
         done
         echo "pending=$pending"
@@ -189,6 +192,9 @@ apply_status() { # [--json]
     for k in step_name scope started updated; do
         printf '  "%s": %s,\n' "$k" "$(json_str "${st[$k]:-}")"
     done
+    # Images a checksum mismatch held back: the rest was applied (exit stays 0).
+    # shellcheck disable=SC2046  # comma list -> words
+    printf '  "blocked": %s,\n' "$(json_str_array $(tr ',' ' ' <<< "${st[blocked]:-}"))"
     printf '  "pending": %s\n}\n' "$pending"
 }
 
@@ -417,6 +423,13 @@ cmd_apply() {
     # --- 6. cleanup -----------------------------------------------------------
     _apply_step 6 cleanup
     prune_dangling_images
+
+    # Never a failure: only these images were held back, the rest is applied.
+    APPLY_BLOCKED=$(build_blocked_list | paste -sd, -)
+    if [[ -n "$APPLY_BLOCKED" ]]; then
+        _apply_mark "blocked=${APPLY_BLOCKED} reason=checksum-mismatch"
+        warn "Not applied, held back by a checksum mismatch: ${APPLY_BLOCKED//,/, } (moav doctor checksums)"
+    fi
 
     if [[ $regen_rc -ne 0 ]]; then
         error "Services are on the new images, but the user bundles were not regenerated. Re-run: moav regenerate-users"
