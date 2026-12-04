@@ -1,4 +1,4 @@
-FROM python:3.11-alpine
+FROM python:3.15-alpine
 
 # No docker CLI here on purpose: this exporter no longer shells out to the
 # container runtime. User attribution comes from the Clash API it already polls,

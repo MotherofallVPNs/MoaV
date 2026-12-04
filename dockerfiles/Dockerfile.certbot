@@ -5,7 +5,7 @@
 # Build: docker build -f dockerfiles/Dockerfile.certbot -t moav-certbot:local .
 # =============================================================================
 
-FROM python:3.12-alpine
+FROM python:3.15-alpine
 
 # Build deps for cryptography wheel
 RUN apk add --no-cache --virtual .build-deps \

@@ -46,7 +46,7 @@ docker run --rm \
     -e "CSV_MODE=$CSV_MODE" \
     -e "SINCE=$SINCE" \
     -e "LOGFILE=/logs.txt" \
-    python:3.11-alpine sh -c '
+    python:3.15-alpine sh -c '
 pip install --quiet --disable-pip-version-check maxminddb 2>/dev/null 1>/dev/null
 exec python3 /opt/moav-inspect.py
 '

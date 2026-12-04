@@ -1,4 +1,4 @@
-FROM python:3.11-alpine
+FROM python:3.15-alpine
 
 # No docker CLI: this exporter reads the stats snapshots and access log the
 # xray container publishes, so it needs no access to the container runtime.

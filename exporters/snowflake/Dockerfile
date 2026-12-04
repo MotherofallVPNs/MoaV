@@ -1,4 +1,4 @@
-FROM python:3.11-alpine
+FROM python:3.15-alpine
 
 # Stdlib only: this exporter parses the proxy's persistent summary log (a
 # read-only volume) and keeps a small JSON state file on its own volume. No
