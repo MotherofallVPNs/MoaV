@@ -802,6 +802,9 @@
                 <span><span class="stat-val green">{{ all_users|selectattr('has_hysteria2')|list|length }}</span> Hy2</span>
                 <span><span class="stat-val green">{{ all_users|selectattr('has_wireguard')|list|length }}</span> WG</span>
                 <span><span class="stat-val green">{{ all_users|selectattr('has_amneziawg')|list|length }}</span> AWG</span>
+                {% if all_users|selectattr('has_lantern')|list|length > 0 %}
+                <span><span class="stat-val green">{{ all_users|selectattr('has_lantern')|list|length }}</span> Lantern</span>
+                {% endif %}
                 {% if all_users|selectattr('is_donated')|list|length > 0 %}
                 <span><span class="stat-val yellow">{{ all_users|selectattr('is_donated')|list|length }}</span> donated</span>
                 {% endif %}
@@ -857,6 +860,7 @@
                             {% if user.has_slipstream %}<span class="tag">Slip</span>{% endif %}
                             {% if user.has_masterdns %}<span class="tag">MDNS</span>{% endif %}
                             {% if user.has_gooserelay %}<span class="tag">Goose</span>{% endif %}
+                            {% if user.has_lantern %}<span class="tag" title="Lantern: Shadowsocks-2022, Samizdat, Reflex, Hysteria2, ALGeneva (lantern.json)">Lantern</span>{% endif %}
                             {% if user.is_donated %}<span class="tag tag-donated">donated</span>{% endif %}
                         </td>
                         <td style="text-align:right;">

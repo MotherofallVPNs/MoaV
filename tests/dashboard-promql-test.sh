@@ -181,6 +181,19 @@ add('conduit_bytes_downloaded', 7000, 70)
 # Snowflake counts in units of 1000 bytes: 2 and 5 "KB" a minute
 add('tor_snowflake_proxy_traffic_outbound_bytes_total', 2, 95)
 add('tor_snowflake_proxy_traffic_inbound_bytes_total', 5, 95)
+# Lantern: five protocols on one process. The per-protocol counters are sampled
+# from open connections, so they fall short of lantern-box's own totals; the
+# exporter publishes the rest as "unattributed". Per protocol plus unattributed
+# is the total, by construction here as in the exporter.
+LANTERN = {"shadowsocks": (100, 2000), "samizdat": (300, 2500), "reflex": (50, 400),
+           "hysteria2": (200, 900), "algeneva": (0, 0)}
+for proto, (up, down) in LANTERN.items():
+    add('lantern_protocol_bytes_up{protocol="%s"}' % proto, up, 88)
+    add('lantern_protocol_bytes_down{protocol="%s"}' % proto, down, 88)
+add('lantern_unattributed_bytes_up', 50, 88)
+add('lantern_unattributed_bytes_down', 200, 88)
+add('lantern_bytes_up', sum(u for u, _ in LANTERN.values()) + 50, 88)
+add('lantern_bytes_down', sum(d for _, d in LANTERN.values()) + 200, 88)
 # The trap: Xray's sum-of-users total dips from 900000 to 400 when a user comes
 # back after the restart. increase() of it would read that as +400 on a reset.
 S['xray_upload_bytes_total'] = [900000 if t < 80 else 400 + 500 * (t - 80) for t in range(N)]
@@ -215,6 +228,7 @@ for kind in ("wireguard", "amneziawg"):
 
 r, sb, xr, wg, awg, cd = (load(f) for f in ("research.json", "singbox.json", "xray.json", "wireguard.json",
                                             "amneziawg.json", "conduit.json"))
+ln = load("lantern.json")
 y = json.dumps
 # fuzzy_compare: the extrapolated figures differ from Python's in the last float digit
 out = ["rule_files: [rules.yml]", "evaluation_interval: 1m", "fuzzy_compare: true", "tests:", "  - interval: 1m",
@@ -260,6 +274,17 @@ for ref, way in (("A", "outbound"), ("B", "inbound")):
          [('{proto="TrustTunnel", via="Research"}', inc(*pick("trusttunnel_" + way)))])
 for d, kind in ((wg, "wireguard"), (awg, "amneziawg")):
     case(expr(d, "Connected Peers by Country (selected range)"), [('{country="IR"}', 2), ('{country="DE"}', 1)])
+# Lantern: the tiles read lantern-box's own totals; the per-protocol chart plus
+# its "Not attributed" series adds up to them, and the table has all five rows.
+ln_total = inc("lantern_bytes_up", "lantern_bytes_down")
+whole = lambda title, ref: expr(ln, title, ref).replace("$__interval", "60m")
+case(both(ln, "Uploaded (range)", "Downloaded (range)"), [("{}", ln_total)])
+case("sum(%s) + (%s)" % (whole("Traffic by Protocol", "A"), whole("Traffic by Protocol", "B")), [("{}", ln_total)])
+case(whole("Traffic by Protocol", "A"),
+     [('{protocol="%s"}' % p, inc(*pick('protocol="%s"' % p))) for p in LANTERN])
+for ref, way in (("E", "up"), ("F", "down")):
+    case(expr(ln, "Protocols", ref),
+         [('{protocol="%s"}' % p, inc('lantern_protocol_bytes_%s{protocol="%s"}' % (way, p))) for p in LANTERN])
 open(sys.argv[2], "w").write("\n".join(out) + "\n")
 PY
 
@@ -270,6 +295,7 @@ if [ "$rc" -eq 0 ]; then
     ok "Snowflake's 1000-byte counters are scaled to bytes exactly once"
     ok "TrustTunnel and Telegram MTProxy are in the total, the table and the pie; Conduit's tiles follow the range"
     ok "peers by country counts peers connected in the range, not every provisioned peer"
+    ok "Lantern's per-protocol chart plus its unattributed series equals its total tiles, all five protocols present"
 else
     bad "a traffic total does not reconcile:"
     printf '%s\n' "$res" | sed 's/^/        /' | cut -c1-600

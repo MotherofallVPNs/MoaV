@@ -490,7 +490,7 @@ check_source_rebuilds() {
     # were bind-mounted, which is true of the grafana entrypoint and of nothing
     # in exporters/. Grafana, prometheus and the bootstrap image stay out: those
     # are upstream images or bind-mounted config.
-    local valid=" dns-router dnstt slipstream gooserelay lantern masterdns sing-box xray telemt trusttunnel wireguard amneziawg wstunnel snowflake psiphon-conduit client admin snowflake-exporter singbox-exporter telemt-exporter xray-exporter wireguard-exporter amneziawg-exporter mahsanet-exporter "
+    local valid=" dns-router dnstt slipstream gooserelay lantern masterdns sing-box xray telemt trusttunnel wireguard amneziawg wstunnel snowflake psiphon-conduit client admin snowflake-exporter singbox-exporter telemt-exporter xray-exporter wireguard-exporter amneziawg-exporter mahsanet-exporter lantern-exporter "
 
     local queued="" f svc
     while IFS= read -r f; do
@@ -500,7 +500,7 @@ check_source_rebuilds() {
             dns-router/*)                   svc="dns-router" ;;
             admin/*)                        svc="admin" ;;
             # Shared modules, COPYed into each of these images.
-            exporters/lib/*)                svc="singbox-exporter xray-exporter wireguard-exporter amneziawg-exporter" ;;
+            exporters/lib/*)                svc="singbox-exporter xray-exporter wireguard-exporter amneziawg-exporter lantern-exporter" ;;
             exporters/*/*)                  svc="${f#exporters/}"; svc="${svc%%/*}-exporter" ;;
             scripts/conduit-entrypoint.sh)  svc="psiphon-conduit" ;;   # name mismatch
             dockerfiles/Dockerfile.psiphon) svc="psiphon-conduit" ;;   # name mismatch

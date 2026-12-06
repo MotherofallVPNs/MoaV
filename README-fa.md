@@ -201,7 +201,7 @@ moav help                 # نمایش همهٔ فرمان‌ها
 | MasterDNS | 53/udp | ★★★☆☆ | ★★★☆☆ | ✅ | تونل DNS پیشرفته (ARQ و توزیع بار resolver)، MahsaNG v16 |
 | XDNS (VLESS+mKCP+DNS) | 53/udp | ★★★☆☆ | ★☆☆☆☆ | ✅ | تونل DNS با Xray FinalMask؛ همهٔ تونل‌های DNS پورت ۵۳ را مشترک دارند |
 | GooseRelay | 8444/tcp | ★★★★★ | ★★☆☆☆ | ⬜ | SOCKS5 روی Google Apps Script، با نمای google.com، MahsaNG v16 |
-| Lantern | 8446-8450 | ★★★☆☆ | ★★★★☆ | ⬜ | **آزمایشی**: lantern-box (همان sing-box به‌همراه پروتکل‌های ضدسانسور Lantern) با Samizdat، Reflex، Hysteria2 برای کلاینت‌های Hysteria2X، ALGeneva و Shadowsocks-2022؛ هر کاربر یک فایل `lantern.json` می‌گیرد که بین این پنج پروتکل خودکار جابه‌جا می‌شود و فقط با کلاینت lantern-box باز می‌شود؛ بدون نیاز به دامنه |
+| Lantern | 8446-8450 | ★★★☆☆ | ★★★★☆ | ⬜ | **آزمایشی**: lantern-box (همان sing-box به‌همراه پروتکل‌های ضدسانسور Lantern) با Samizdat، Reflex، Hysteria2 برای کلاینت‌های Hysteria2X، ALGeneva و Shadowsocks-2022؛ هر کاربر یک فایل `lantern.json` می‌گیرد که بین این پنج پروتکل خودکار جابه‌جا می‌شود و فقط با کلاینت lantern-box باز می‌شود؛ با پروفایل `monitoring`، داشبورد «MoaV - Lantern» در Grafana ترافیک و اتصال‌ها را به تفکیک همین پنج پروتکل نشان می‌دهد؛ بدون نیاز به دامنه |
 | Telegram MTProxy | 993/tcp | ★★★★☆ | ★★★☆☆ | ✅ | Fake-TLS V2، دسترسی مستقیم به تلگرام |
 | XHTTP (VLESS+XHTTP+Reality) | 2096/tcp | ★★★★★ | ★★★★☆ | ✅ | Xray-core، بدون نیاز به دامنه |
 | Psiphon Conduit | — | — | — | ✅ | اهدای پهنای‌باند به Psiphon (بیش از ۲ میلیون کاربر) |
@@ -399,7 +399,7 @@ MoaV/
 │   └── lib/             #   کتابخانه‌های مشترک، سوارشده در کانتینرها روی /app/lib
 ├── configs/             # فایل‌های *.template (در گیت) که به *.json/*.conf رندر می‌شوند (بیرون از گیت)
 ├── dockerfiles/         # ساخت ایمیج‌ها، یکی برای هر سرویس
-├── exporters/           # exporter‌های Prometheus (sing-box، xray، wireguard، amneziawg، …)
+├── exporters/           # exporter‌های Prometheus (sing-box، xray، wireguard، amneziawg، lantern، …)
 ├── dns-router/          # دیمن Go که پورت ۵۳ را بین چهار تونل DNS پخش می‌کند
 ├── admin/               # پنل FastAPI
 ├── web/                 # وب‌سایت پوششی

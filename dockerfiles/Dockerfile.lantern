@@ -56,13 +56,14 @@ COPY configs/lantern/server.template.json /usr/local/share/moav/lantern/server.t
 RUN chmod 755 /entrypoint.sh && chmod 644 /egress-isolation.sh /lantern.sh \
     && chmod 755 /usr/local/share/moav /usr/local/share/moav/lantern \
     && chmod 644 /usr/local/share/moav/lantern/server.template.json \
-    && mkdir -p /config
+    && mkdir -p /config /var/lib/moav-metrics
 
 # What this image was built from, for `moav doctor lantern`.
 LABEL sh.moav.lantern.version="${LANTERN_VERSION}"
 
 # Shadowsocks-2022, Samizdat, Reflex, Hysteria2 (QUIC), ALGeneva. Compose
-# publishes the same numbers; there is no API port.
+# publishes the same numbers and no other: the Clash API lantern-exporter reads
+# (9090) stays on the Docker network.
 EXPOSE 8446/tcp 8446/udp 8447/tcp 8448/tcp 8449/udp 8450/tcp
 
 ENTRYPOINT ["/entrypoint.sh"]

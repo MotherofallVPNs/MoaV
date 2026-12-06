@@ -29,7 +29,7 @@ while read -r ln; do
 done <<< "$(grep -n '^      - /var/run/docker.sock' "$C" | cut -d: -f1)"
 
 # Converted already -- these must never regain the socket.
-for svc in singbox-exporter wireguard-exporter amneziawg-exporter xray-exporter; do
+for svc in singbox-exporter wireguard-exporter amneziawg-exporter xray-exporter lantern-exporter; do
     if printf '%s' "$holders" | grep -qx "$svc"; then
         bad "$svc has a raw Docker socket again"
     else
@@ -48,7 +48,7 @@ for h in $holders; do
 done
 
 # Converted exporters must not shell out to the container runtime at all.
-for e in singbox wireguard amneziawg xray; do
+for e in singbox wireguard amneziawg xray lantern; do
     if grep -qE "\['docker'|\"docker\"," "$ROOT/exporters/$e/main.py"; then
         bad "$e exporter still shells out to the docker CLI"
     else

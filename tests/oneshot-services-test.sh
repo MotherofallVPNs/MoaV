@@ -34,7 +34,7 @@ done
 
 # A long-lived service must never fall into the set, or a crash-looped proxy
 # would be silently tolerated.
-for must_run in sing-box xray wireguard prometheus grafana singbox-exporter; do
+for must_run in sing-box xray wireguard prometheus grafana singbox-exporter lantern-exporter; do
     case " $ONESHOT " in
         *" $must_run "*) bad "$must_run has no restart policy — e2e would stop checking it" ;;
         *)               ok "$must_run is still required to be running" ;;

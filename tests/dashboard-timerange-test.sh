@@ -27,6 +27,9 @@ RANGE_SCOPED = {
     ("xray.json",      "Connections by Country over Time"),
     ("singbox.json",   "Users by Country"),
     ("singbox.json",   "Site Usage"),
+    ("lantern.json",   "Connections by Country"),
+    ("lantern.json",   "Connections by Protocol"),
+    ("lantern.json",   "Connections by Protocol over Time"),
 }
 # A counter read bare is the bug; these wrappers make it range-aware.
 WRAPPED = re.compile(r'\b(increase|rate|irate|delta|max_over_time|avg_over_time|'
@@ -52,7 +55,7 @@ for fn in sorted(os.listdir(sys.argv[1])):
             e = t.get("expr", "")
             if not e:
                 continue
-            if "_total" in e or "_by_country" in e:
+            if "_total" in e or "_by_country" in e or "lantern_protocol_connections" in e:
                 if not WRAPPED.search(e):
                     print("BARE|%s|%s|%s" % (fn, p["title"], e[:70]))
         if not p.get("description"):

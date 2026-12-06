@@ -37,6 +37,10 @@ volumes:
   # container (root) writes to moav_metrics immediately, which would leave it
   # root-owned and unwritable by xray.
   moav_xray_metrics:
+  # What the lantern container publishes for lantern-exporter: the protocols it
+  # serves, its user count and the Clash API secret it minted for this run.
+  # Its own volume because of that secret: only those two containers mount it.
+  moav_lantern_metrics:
   moav_certs:
   moav_tor_geoip:
   moav_state:
@@ -755,7 +759,8 @@ services:
       - moav_net
     ports:
       # Same port on both sides: the number lantern-box listens on is the one
-      # that goes into a client's config. VPN ports only, there is no API.
+      # that goes into a client's config. VPN ports only: the Clash API the
+      # exporter reads listens on the Docker network and is never published.
       - "${PORT_LANTERN:-8446}:${PORT_LANTERN:-8446}/tcp"                      # Shadowsocks-2022
       - "${PORT_LANTERN:-8446}:${PORT_LANTERN:-8446}/udp"                      # Shadowsocks-2022 UDP relay
       - "${PORT_LANTERN_SAMIZDAT:-8447}:${PORT_LANTERN_SAMIZDAT:-8447}/tcp"    # Samizdat
@@ -772,6 +777,8 @@ services:
       # Read-write: the entrypoint keeps the server keys and the config it
       # authors here (all of it secret, none of it in git).
       - ./configs/lantern:/config
+      # State for lantern-exporter (see the volume's comment above).
+      - moav_lantern_metrics:/var/lib/moav-metrics
     environment:
       - ENABLE_LANTERN=${ENABLE_LANTERN:-false}
       - LANTERN_PROTOCOLS=${LANTERN_PROTOCOLS:-}
@@ -1331,6 +1338,48 @@ services:
       - /tmp:rw,noexec,size=10m
     mem_limit: 64m
     cpus: 0.25
+    profiles:
+      - monitoring
+      - all
+
+  # Lantern Exporter - per-protocol traffic and connections for the lantern-box
+  # bearer, which serves five protocols from one process. Polls lantern-box's
+  # Clash API (per-inbound connections and bytes) over the Docker network.
+  #
+  # Idle unless ENABLE_LANTERN=true: it polls nothing and serves
+  # lantern_enabled 0, so a server without Lantern keeps a green target.
+  lantern-exporter:
+    build:
+      context: ./exporters
+      dockerfile: lantern/Dockerfile
+    container_name: moav-lantern-exporter
+    restart: unless-stopped
+    logging: *default-logging
+    networks:
+      - moav_net
+    volumes:
+      # No Docker socket. The Clash API secret is read from the state file the
+      # lantern container publishes here and is NOT in `environment` below:
+      # compose bakes that into Config.Env, which `docker inspect` prints.
+      - moav_lantern_metrics:/var/lib/moav-metrics:ro
+      - moav_geoip:/geoip:ro
+    environment:
+      - ENABLE_LANTERN=${ENABLE_LANTERN:-false}
+      - TZ=${TZ:-UTC}
+    expose:
+      - "9107"
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    read_only: true
+    tmpfs:
+      - /tmp:rw,noexec,size=10m
+    # More than its neighbours: /connections is parsed whole, and it grows with
+    # the number of open connections (the exporter refuses one above 16 MiB).
+    mem_limit: 128m
+    cpus: 0.25
+    # Note: No depends_on as lantern may not be running; exporter handles retry
     profiles:
       - monitoring
       - all
