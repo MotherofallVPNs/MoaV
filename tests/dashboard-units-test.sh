@@ -152,6 +152,7 @@ show("NODENET", ["%s/%s" % (fn, p.get("title")) for fn, d in dash.items() for p 
 
 # --- protocol byte counters restart with their engine: never read raw in a tile -
 COUNTERS = re.compile(r"\b(singbox_protocol_bytes_(?:up|down)|xray_inbound_(?:upload|download)_bytes|"
+                      r"lantern_(?:protocol_|unattributed_)?bytes_(?:up|down)|"
                       r"(?:wireguard|amneziawg)_peer_transfer_[rt]x_bytes|conduit_(?:region_)?bytes_(?:up|down)loaded|"
                       r"trusttunnel_(?:in|out)bound_traffic_bytes|telemt_api_octets_total)\b(?!\[)")
 # Per-peer tables mirror `wg show` and say so. Conduit's lifetime tiles read a

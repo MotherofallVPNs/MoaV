@@ -49,6 +49,8 @@ STACKED = [
     ("mahsanet.json", "Connections by donated user", True),
     ("mahsanet.json", "Traffic by donated user", True),
     ("mahsanet.json", "Traffic by protocol, donated users", False),
+    ("lantern.json", "Traffic by Protocol", False),
+    ("lantern.json", "Connections by Protocol over Time", False),
 ]
 missing, style, unfolded, raw, nodesc = [], [], [], [], []
 for fn, title, many in STACKED:
@@ -88,7 +90,7 @@ show("NODESC", nodesc)
 
 # One series per user, country or region is unbounded: it must be capped.
 loose = []
-for fn in ("singbox.json", "xray.json", "conduit.json", "mahsanet.json"):
+for fn in ("singbox.json", "xray.json", "conduit.json", "mahsanet.json", "lantern.json"):
     for p in dash[fn]["panels"]:
         if p.get("type") != "timeseries":
             continue
@@ -139,7 +141,7 @@ show("SPLIT", [] if side else ["Client Connections and the regions chart do not 
 
 # --- layout: panels must not overlap or run off the 24-column grid --------------
 clash = []
-for fn in ("singbox.json", "xray.json", "conduit.json", "mahsanet.json"):
+for fn in ("singbox.json", "xray.json", "conduit.json", "mahsanet.json", "lantern.json"):
     boxes = [(p.get("title"), p["gridPos"]) for p in dash[fn]["panels"]]
     for i, (ta, ga) in enumerate(boxes):
         if ga["x"] + ga["w"] > 24:
@@ -176,7 +178,7 @@ check ZEROROWS "Conduit's region tables leave out regions with nothing in the ra
                "a Conduit region table keeps all-zero rows"
 check SPLIT    "the Conduit regions chart sits beside Client Connections at half width" \
                "the Conduit top row is not split"
-check OVERLAP  "no panels overlap on the sing-box, Xray and Conduit dashboards" \
+check OVERLAP  "no panels overlap on the sing-box, Xray, Conduit, MahsaNet and Lantern dashboards" \
                "panels overlap or leave the grid"
 
 echo ""
