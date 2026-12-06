@@ -509,6 +509,8 @@ check_source_rebuilds() {
             # COPY'd into every image that enforces egress isolation.
             scripts/lib/egress-isolation.sh) svc="sing-box xray wireguard amneziawg trusttunnel lantern" ;;
             scripts/lib/egress-trusttunnel.sh) svc="trusttunnel" ;;
+            # COPY'd into the image, where the entrypoint renders it at start.
+            configs/lantern/server.template.json) svc="lantern" ;;
             scripts/*-entrypoint.sh)        svc="${f#scripts/}"; svc="${svc%-entrypoint.sh}" ;;
             dockerfiles/Dockerfile.*)       svc="${f#dockerfiles/Dockerfile.}" ;;
         esac

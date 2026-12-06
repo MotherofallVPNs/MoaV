@@ -1285,12 +1285,13 @@ doctor_check_checksums() {
     return "$rc"
 }
 
-# The Lantern sidecar (opt-in; quiet when ENABLE_LANTERN is not true).
-# FAIL: the upstream image is not pinned by digest, the image was held back by a
-# checksum mismatch, the container is down, crash-looping or unhealthy, it runs
-# an image built from another upstream digest, or the admin API is published
-# beyond the host's loopback. WARN: LANTERN_VERSION has no pinned checksum, the
-# image was built for another version, or the health check is still starting.
+# The Lantern bearer (opt-in; quiet when ENABLE_LANTERN is not true).
+# FAIL: the Dockerfile does not fetch a checksum-verified lantern-box, the image
+# was held back by a checksum mismatch, the container is down, crash-looping or
+# unhealthy, lantern-box rejects the config it runs, or a port other than the
+# VPN ports is published (there is no admin API). WARN: LANTERN_VERSION has no
+# pinned checksum, the image was built for another version, the health check is
+# still starting, or the config could not be checked.
 doctor_check_lantern() {
     local env_file="$SCRIPT_DIR/.env" rc=0
     if [[ "$(get_env_val "ENABLE_LANTERN" "$env_file" "false")" != "true" ]]; then
@@ -1300,56 +1301,61 @@ doctor_check_lantern() {
 
     # --- what the checkout pins ------------------------------------------------
     local dockerfile="$SCRIPT_DIR/dockerfiles/Dockerfile.lantern"
-    local pinned_image="" default_version="" want_version=""
+    local sums="$SCRIPT_DIR/dockerfiles/checksums/lantern-box.sha256"
+    local default_version="" want_version="" arch missing_arch=""
     if [[ -f "$dockerfile" ]]; then
-        pinned_image=$(awk '/^ARG LANTERN_IMAGE=/ { sub(/^ARG LANTERN_IMAGE=/, ""); print; exit }' "$dockerfile")
         default_version=$(awk '/^ARG LANTERN_VERSION=/ { sub(/^ARG LANTERN_VERSION=/, ""); print; exit }' "$dockerfile")
     fi
-    if [[ "$pinned_image" =~ @(sha256:[0-9a-f]{64})$ ]]; then
-        echo -e "    ${GREEN}✓${NC} Upstream image pinned by digest (${BASH_REMATCH[1]:0:19}…)"
+    want_version=$(get_env_val "LANTERN_VERSION" "$env_file" "$default_version")
+    want_version="${want_version#v}"
+
+    if [[ -f "$dockerfile" ]] && grep -q 'fetch-verified.sh fetch /pins/lantern-box.sha256' "$dockerfile"; then
+        echo -e "    ${GREEN}✓${NC} Image fetches lantern-box through the checksum check (default ${default_version:-unknown})"
     else
-        echo -e "    ${RED}✗${NC} Upstream image is not pinned by digest in dockerfiles/Dockerfile.lantern"
-        echo -e "      ${DIM}LANTERN_IMAGE must end in @sha256:<digest>. Restore it: moav update${NC}"
+        echo -e "    ${RED}✗${NC} dockerfiles/Dockerfile.lantern does not fetch lantern-box through fetch-verified.sh"
+        echo -e "      ${DIM}Restore it: moav update${NC}"
         rc=1
     fi
 
-    # --- checksum of the manager binary ----------------------------------------
-    want_version=$(get_env_val "LANTERN_VERSION" "$env_file" "$default_version")
-    want_version="${want_version#v}"
+    # --- checksum of the lantern-box binary ------------------------------------
+    for arch in amd64 arm64; do
+        grep -qE "^[0-9a-f]{64}  ${want_version}/lantern-box_${want_version}_linux_${arch}\.tar\.gz$" "$sums" 2>/dev/null \
+            || missing_arch="${missing_arch:+$missing_arch, }$arch"
+    done
     if build_blocked_list | grep -qxF "lantern"; then
-        echo -e "    ${RED}✗${NC} Image held back: the lantern-server-manager download did not match its pinned checksum"
+        echo -e "    ${RED}✗${NC} Image held back: the lantern-box download did not match its pinned checksum"
         echo -e "      ${DIM}Details: moav doctor checksums${NC}"
         rc=1
-    elif checksum_unpinned_versions | grep -q '^lantern '; then
+    elif [[ -n "$missing_arch" ]] || checksum_unpinned_versions | grep -q '^lantern-box '; then
         echo -e "    ${YELLOW}○${NC} LANTERN_VERSION=${want_version} has no pinned checksum (it builds, unverified)"
         echo -e "      ${DIM}Use the .env.example version to verify it ('moav update' offers it).${NC}"
         [[ $rc -eq 0 ]] && rc=2
     else
-        echo -e "    ${GREEN}✓${NC} lantern-server-manager ${want_version} has a pinned checksum"
+        echo -e "    ${GREEN}✓${NC} lantern-box ${want_version} has a pinned checksum (linux amd64 + arm64)"
     fi
 
     # --- the running container -------------------------------------------------
-    local info state health built_from built_version
+    local info state health built_version
     info=$(docker inspect moav-lantern --format \
-        '{{.State.Status}}|{{if .State.Health}}{{.State.Health.Status}}{{else}}none{{end}}|{{index .Config.Labels "sh.moav.lantern.upstream-image"}}|{{index .Config.Labels "sh.moav.lantern.version"}}' \
+        '{{.State.Status}}|{{if .State.Health}}{{.State.Health.Status}}{{else}}none{{end}}|{{index .Config.Labels "sh.moav.lantern.version"}}' \
         2>/dev/null || true)
     if [[ -z "$info" ]]; then
         echo -e "    ${RED}✗${NC} lantern — enabled but not running (no moav-lantern container)"
         echo -e "      ${DIM}Start with: moav start lantern${NC}"
         return 1
     fi
-    IFS='|' read -r state health built_from built_version <<< "$info"
+    IFS='|' read -r state health built_version <<< "$info"
 
     case "$state" in
         running)
             case "$health" in
-                healthy)  echo -e "    ${GREEN}✓${NC} lantern — running, healthy (manager API answers, lantern-box is up)" ;;
+                healthy)  echo -e "    ${GREEN}✓${NC} lantern — running, healthy (lantern-box is up and every inbound is listening)" ;;
                 starting) echo -e "    ${YELLOW}○${NC} lantern — running, health check still starting"
                           [[ $rc -eq 0 ]] && rc=2 ;;
                 none)     echo -e "    ${YELLOW}○${NC} lantern — running, but the container has no health check"
                           echo -e "      ${DIM}Recreate it: moav apply lantern${NC}"
                           [[ $rc -eq 0 ]] && rc=2 ;;
-                *)        echo -e "    ${RED}✗${NC} lantern — running but unhealthy (manager API or lantern-box is down)"
+                *)        echo -e "    ${RED}✗${NC} lantern — running but unhealthy (lantern-box is down or an inbound is not listening)"
                           echo -e "      ${DIM}Check logs: moav logs lantern${NC}"
                           rc=1 ;;
             esac ;;
@@ -1363,35 +1369,62 @@ doctor_check_lantern() {
             rc=1 ;;
     esac
 
-    # --- is it the image this checkout pins? -----------------------------------
-    if [[ -n "$pinned_image" && "$built_from" == "$pinned_image" ]]; then
-        echo -e "    ${GREEN}✓${NC} Running image was built from the pinned upstream digest"
-    else
-        echo -e "    ${RED}✗${NC} Running image was not built from the upstream digest this checkout pins"
+    # --- is it the lantern-box this checkout asks for? -------------------------
+    if [[ -z "$built_version" ]]; then
+        echo -e "    ${RED}✗${NC} Running image is not the native lantern-box image (no version label)"
         echo -e "      ${DIM}Rebuild and recreate it: moav apply lantern${NC}"
         rc=1
-    fi
-    if [[ -n "$want_version" && "${built_version#v}" != "$want_version" ]]; then
-        echo -e "    ${YELLOW}○${NC} Running image carries lantern-server-manager ${built_version:-unknown}, .env asks for ${want_version}"
+    elif [[ -n "$want_version" && "${built_version#v}" != "$want_version" ]]; then
+        echo -e "    ${YELLOW}○${NC} Running image carries lantern-box ${built_version}, .env asks for ${want_version}"
         echo -e "      ${DIM}Rebuild and recreate it: moav apply lantern${NC}"
         [[ $rc -eq 0 ]] && rc=2
+    else
+        echo -e "    ${GREEN}✓${NC} Running image carries lantern-box ${built_version}"
     fi
 
-    # --- the admin API must stay on loopback -----------------------------------
-    if [[ "$state" == "running" ]]; then
-        local binds exposed
-        binds=$(docker port moav-lantern 9445/tcp 2>/dev/null || true)
-        exposed=$(grep -vE '^(127\.0\.0\.1|\[::1\]):' <<< "$binds" | grep -v '^$' || true)
-        if [[ -n "$exposed" ]]; then
-            echo -e "    ${RED}✗${NC} Manager API is published beyond loopback; anyone who reaches it can try the admin API"
-            echo -e "      ${DIM}Keep the bind 127.0.0.1 in docker-compose.yml, then: moav restart lantern${NC}"
-            rc=1
-        elif [[ -n "$binds" ]]; then
-            echo -e "    ${GREEN}✓${NC} Manager API is published on the host's loopback only"
-        else
-            echo -e "    ${YELLOW}○${NC} Manager API is not published; MoaV's host scripts cannot reach it"
-            [[ $rc -eq 0 ]] && rc=2
-        fi
+    [[ "$state" == "running" ]] || return "$rc"
+
+    # --- lantern-box accepts the config it runs --------------------------------
+    local check_out check_rc=0 line
+    check_out=$(docker exec moav-lantern /entrypoint.sh check 2>&1) || check_rc=$?
+    case "$check_rc" in
+        0)  echo -e "    ${GREEN}✓${NC} Config is valid; serving: ${check_out//$'\n'/ }" ;;
+        1)  echo -e "    ${RED}✗${NC} lantern-box rejects its config"
+            while IFS= read -r line; do
+                if [[ -n "$line" ]]; then echo -e "      ${DIM}${line}${NC}"; fi
+            done <<< "$check_out"
+            echo -e "      ${DIM}Check logs: moav logs lantern${NC}"
+            rc=1 ;;
+        *)  echo -e "    ${YELLOW}○${NC} Config could not be checked (lantern-box has not started yet)"
+            [[ $rc -eq 0 ]] && rc=2 ;;
+    esac
+
+    # --- only the VPN ports are published --------------------------------------
+    # There is no admin API any more: a published port that is not one of the
+    # PORT_LANTERN* is a leftover (the retired manager's 9445) or a local edit.
+    local published expected=" " var default port extra=""
+    for var in PORT_LANTERN:8446 PORT_LANTERN_SAMIZDAT:8447 PORT_LANTERN_REFLEX:8448 \
+               PORT_LANTERN_HYSTERIA2:8449 PORT_LANTERN_ALGENEVA:8450; do
+        default="${var#*:}"; var="${var%%:*}"
+        expected+="$(get_env_val "$var" "$env_file" "$default") "
+    done
+    published=$(docker port moav-lantern 2>/dev/null || true)
+    while IFS= read -r line; do
+        [[ -n "$line" ]] || continue
+        port="${line%%/*}"
+        [[ "$expected" == *" $port "* ]] && continue
+        # One line per address family: name each port once.
+        [[ ", $extra, " == *", ${line%% *}, "* ]] || extra="${extra:+$extra, }${line%% *}"
+    done <<< "$published"
+    if [[ -n "$extra" ]]; then
+        echo -e "    ${RED}✗${NC} Unexpected published port(s): ${extra} (Lantern has no admin API; only the VPN ports belong here)"
+        echo -e "      ${DIM}Recreate it from this checkout's docker-compose.yml: moav apply lantern${NC}"
+        rc=1
+    elif [[ -n "$published" ]]; then
+        echo -e "    ${GREEN}✓${NC} Only the VPN ports are published (no admin API)"
+    else
+        echo -e "    ${YELLOW}○${NC} No port is published; clients cannot reach Lantern"
+        [[ $rc -eq 0 ]] && rc=2
     fi
     return "$rc"
 }
@@ -1406,7 +1439,7 @@ DOCTOR_CHECKS=(
     "dns:Check DNS records for enabled protocols"
     "services:Check running services vs enabled config"
     "checksums:Check images held back by a checksum mismatch, and unpinned versions"
-    "lantern:Check the Lantern sidecar: container health, pinned image digest, checksum, loopback-only API"
+    "lantern:Check the Lantern bearer: container health, lantern-box version and checksum, config validity, no admin API port"
     "config:Check config files and keys from bootstrap"
     "perms:Check the checkout and built images are readable by non-root containers (--fix repairs)"
     "ports:Check required ports are available"
