@@ -218,6 +218,20 @@
         "/^dockerfiles/Dockerfile\\.[^/]+$/"
       ],
       "matchStrings": [
+        "(?:^|[\\s{])LANTERN_VERSION(?:=|:-)(?<currentValue>[^\\s}\"\\']+)"
+      ],
+      "datasourceTemplate": "github-releases",
+      "depNameTemplate": "getlantern/lantern-server-manager",
+      "extractVersionTemplate": "^v(?<version>.+)$"
+    },
+    {
+      "customType": "regex",
+      "managerFilePatterns": [
+        "/^\\.env\\.example$/",
+        "/^docker-compose\\.yml$/",
+        "/^dockerfiles/Dockerfile\\.[^/]+$/"
+      ],
+      "matchStrings": [
         "(?:^|[\\s{])XRAY_VERSION(?:=|:-)(?<currentValue>v[^\\s}\"\\']+)"
       ],
       "datasourceTemplate": "github-releases",

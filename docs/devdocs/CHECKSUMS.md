@@ -133,6 +133,12 @@ append `<sha256>  <version>/<asset>`. The `actual=` field of the
   release inline.
 - **Snowflake** takes its binary from the upstream image
   `thetorproject/snowflake-proxy:v<version>`, which is pulled by tag.
+- **Lantern's lantern-box** comes with the upstream image
+  `getlantern/lantern-server-manager`, which `Dockerfile.lantern` pins by
+  digest (`LANTERN_IMAGE`). The manager binary itself is covered here: the
+  release tarball for `LANTERN_VERSION` is checked against `lantern.sha256` and
+  installed over the image's copy. `moav doctor lantern` reports a running image
+  built from another digest. Move the digest and the version together.
 - Package managers (`apt`, `apk`, `pip`, Go modules) and base images by tag.
   Snowflake, the base images and the pip installs are tracked on the MoaV v2
   board as one follow-up.

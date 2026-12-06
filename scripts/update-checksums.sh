@@ -64,6 +64,8 @@ file cadvisor CADVISOR_VERSION $GH/google/cadvisor/releases/download/v{v}/cadvis
 file cadvisor CADVISOR_VERSION $GH/google/cadvisor/releases/download/v{v}/cadvisor-v{v}-linux-arm64
 file masterdns MASTERDNS_VERSION $GH/masterking32/MasterDnsVPN/releases/download/v{v}/MasterDnsVPN_Server_Linux_AMD64.tar.gz
 file masterdns MASTERDNS_VERSION $GH/masterking32/MasterDnsVPN/releases/download/v{v}/MasterDnsVPN_Server_Linux_ARM64.tar.gz
+file lantern LANTERN_VERSION $GH/getlantern/lantern-server-manager/releases/download/v{v}/lantern-server-manager_{v}_linux_amd64.tar.gz
+file lantern LANTERN_VERSION $GH/getlantern/lantern-server-manager/releases/download/v{v}/lantern-server-manager_{v}_linux_arm64.tar.gz
 git amneziawg-go AMNEZIAWG_GO_VERSION $GH/amnezia-vpn/amneziawg-go.git v{v}
 git amneziawg-tools AWGTOOLS_VERSION $GH/amnezia-vpn/amneziawg-tools.git v{v}
 git dnstt DNSTT_VERSION https://www.bamsoftware.com/git/dnstt.git v{v}

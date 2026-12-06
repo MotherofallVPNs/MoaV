@@ -63,7 +63,7 @@
 - **چند پروتکل هم‌زمان** — بیش از ۱۶ ترابرد و مسیر جایگزین عبور از فیلترینگ، به‌همراه یکپارچه‌سازی‌های اختیاری اهدای پهنای‌باند با Psiphon، Tor و MahsaNet:
   - **پروکسی با پنهان‌کاری بالا** — Reality (VLESS)، Trojan، Hysteria2، XHTTP (VLESS+XHTTP+Reality)، CDN (VLESS+WS از طریق Cloudflare)
   - **VPN کامل** — WireGuard (مستقیم و روی wstunnel)، AmneziaWG
-  - **ویژه** — TrustTunnel (HTTP/2+QUIC)، Telegram MTProxy (fake-TLS)، Shadowsocks-2022، GooseRelay (SOCKS5 روی Google Apps Script)
+  - **ویژه** — TrustTunnel (HTTP/2+QUIC)، Telegram MTProxy (fake-TLS)، Shadowsocks-2022، GooseRelay (SOCKS5 روی Google Apps Script)، Lantern (سرور خودمیزبان lantern-box، آزمایشی)
   - **تونل‌های DNS** — dnstt، MasterDNS و XDNS — همه هم‌زمان روی پورت ۵۳ از طریق `dns-router` (Slipstream منسوخ شده است؛ پایین‌تر را ببینید)
 - **پنهان‌کاری در اولویت** — ترافیک شبیه HTTPS، WebSocket، DNS یا IMAPS معمولی دیده می‌شود
 - **اعتبارنامهٔ مستقل برای هر کاربر** — ساخت، لغو و مدیریت کاربران به‌صورت جداگانه
@@ -201,6 +201,7 @@ moav help                 # نمایش همهٔ فرمان‌ها
 | MasterDNS | 53/udp | ★★★☆☆ | ★★★☆☆ | ✅ | تونل DNS پیشرفته (ARQ و توزیع بار resolver)، MahsaNG v16 |
 | XDNS (VLESS+mKCP+DNS) | 53/udp | ★★★☆☆ | ★☆☆☆☆ | ✅ | تونل DNS با Xray FinalMask؛ همهٔ تونل‌های DNS پورت ۵۳ را مشترک دارند |
 | GooseRelay | 8444/tcp | ★★★★★ | ★★☆☆☆ | ⬜ | SOCKS5 روی Google Apps Script، با نمای google.com، MahsaNG v16 |
+| Lantern | 8446/tcp | ★★★☆☆ | ★★★★☆ | ⬜ | **آزمایشی**: سرور خودمیزبان Lantern برای اپ Lantern؛ فعلاً فقط سمت سرور، بدون نیاز به دامنه |
 | Telegram MTProxy | 993/tcp | ★★★★☆ | ★★★☆☆ | ✅ | Fake-TLS V2، دسترسی مستقیم به تلگرام |
 | XHTTP (VLESS+XHTTP+Reality) | 2096/tcp | ★★★★★ | ★★★★☆ | ✅ | Xray-core، بدون نیاز به دامنه |
 | Psiphon Conduit | — | — | — | ✅ | اهدای پهنای‌باند به Psiphon (بیش از ۲ میلیون کاربر) |
@@ -252,7 +253,7 @@ moav donate                   # اهدای کانفیگ و پهنای‌باند
 | **پنل مدیریت** | `https://your-server:9443` | هر نام کاربری — فقط رمز بررسی می‌شود |
 | **Grafana** | `https://your-server:9444` | کاربر `admin` |
 
-**پروفایل‌ها:** `proxy`، `wireguard`، `amneziawg`، `dnstunnel`، `trusttunnel`، `telegram`، `xhttp`، `admin`، `conduit`، `snowflake`، `gooserelay`، `monitoring`، `all`
+**پروفایل‌ها:** `proxy`، `wireguard`، `amneziawg`، `dnstunnel`، `trusttunnel`، `telegram`، `xhttp`، `admin`، `conduit`، `snowflake`، `gooserelay`، `lantern`، `monitoring`، `all`
 
 **انتقال به سرور جدید:** `moav export`، بعد روی سرور تازه `moav import moav-backup-*.tar.gz`
 و `moav migrate-ip <new-ip>`. مرحله‌به‌مرحله در [راهنمای نصب](https://moav.sh/docs/SETUP#server-migration).
@@ -359,6 +360,7 @@ moav start                    # راه‌اندازی دوبارهٔ کانتی�
 | 993/tcp | TCP | Telegram MTProxy | خیر |
 | 2096/tcp | TCP | XHTTP (VLESS+XHTTP+Reality) | خیر |
 | 8444/tcp | TCP | GooseRelay exit (when `ENABLE_GOOSERELAY=true`) | خیر |
+| 8446/tcp | TCP | Lantern (when `ENABLE_LANTERN=true`) | خیر |
 | 9443/tcp | TCP | Admin dashboard | خیر |
 | 9444/tcp | TCP | Grafana (monitoring) | خیر |
 | 53/udp | UDP | DNS tunnels (dnstt / MasterDNS / XDNS — all share this port) | بله |
@@ -376,6 +378,7 @@ moav start                    # راه‌اندازی دوبارهٔ کانتی�
 - **Shadowsocks-2022** (AEAD-2022، بدون نیاز به گواهی)
 - **Telegram MTProxy** (fake-TLS، دسترسی مستقیم به تلگرام)
 - **GooseRelay** (SOCKS5 روی Google Apps Script — بدون دامنه)
+- **Lantern** (سرور خودمیزبان Lantern، آزمایشی — بدون دامنه)
 - **پنل مدیریت** (با گواهی خودامضا)
 - **Conduit** (اهدای پهنای‌باند به Psiphon)
 - **Snowflake** (اهدای پهنای‌باند به Tor)
@@ -517,6 +520,7 @@ MoaV یک لایهٔ استقرار است. کار روی خود پروتکل‌
 | [Slipstream](https://github.com/net2share/slipstream-rust-build) | QUIC روی DNS (منسوخ، در حال حذف) |
 | [MasterDNS](https://github.com/masterking32/MasterDnsVPN) | تونل DNS با ARQ و توزیع بار روی resolver‌ها |
 | [GooseRelay](https://github.com/kianmhz/GooseRelayVPN) | SOCKS5 روی Google Apps Script |
+| [Lantern](https://github.com/getlantern/lantern-server-manager) | lantern-server-manager و [lantern-box](https://github.com/getlantern/lantern-box)، بدون تغییر و در کانتینر جداگانه (حالت خودمیزبان) |
 
 **شبکه‌هایی که می‌توانید به آن‌ها ظرفیت اهدا کنید**
 
