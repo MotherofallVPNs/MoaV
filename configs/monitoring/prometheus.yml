@@ -51,6 +51,16 @@ scrape_configs:
       - targets: ['wireguard-exporter:9586']
     scrape_timeout: 10s
 
+  # Lantern Exporter - per-protocol traffic and connections for the lantern-box
+  # bearer (Shadowsocks-2022, Samizdat, Reflex, Hysteria2, ALGeneva), read from
+  # its Clash API.
+  # Always up with the monitoring profile; idle (lantern_enabled 0) unless
+  # ENABLE_LANTERN=true.
+  - job_name: 'lantern'
+    static_configs:
+      - targets: ['lantern-exporter:9107']
+    scrape_timeout: 10s
+
   # AmneziaWG Exporter - per-peer traffic metrics
   # NOTE: Only available when running with --profile amneziawg
   - job_name: 'amneziawg'
