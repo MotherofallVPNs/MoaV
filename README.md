@@ -65,7 +65,7 @@ for the longer argument.
 - **Multiple protocols** — 18+ circumvention transports and fallback paths, plus optional Psiphon, Tor and MahsaNet donation integrations:
   - **High-stealth proxy** — Reality (VLESS), Trojan, Hysteria2, XHTTP (VLESS+XHTTP+Reality), CDN (VLESS+WS via Cloudflare)
   - **Full VPN** — WireGuard (direct & wstunnel), AmneziaWG
-  - **Specialty** — TrustTunnel (HTTP/2+QUIC), Telegram MTProxy (fake-TLS), Shadowsocks-2022, GooseRelay (SOCKS5 via Google Apps Script)
+  - **Specialty** — TrustTunnel (HTTP/2+QUIC), Telegram MTProxy (fake-TLS), Shadowsocks-2022, GooseRelay (SOCKS5 via Google Apps Script), Lantern (self-hosted lantern-box sidecar, experimental)
   - **DNS tunnels** — dnstt, MasterDNS, and XDNS — all run simultaneously on port 53 via `dns-router` (Slipstream is deprecated, see below)
 - **Stealth-first** - All traffic looks like normal or garbled HTTPS, WebSocket, DNS, or IMAPS
 - **Per-user credentials** - Create, revoke, and manage users independently
@@ -216,14 +216,16 @@ Then use `moav` from anywhere. See the [Setup Guide](https://moav.sh/docs/SETUP)
 | MasterDNS | 53/udp | Yes³ | ★★★☆☆ | ★★★☆☆ | ✅ | Advanced DNS tunnel (ARQ + resolver LB), MahsaNG v16 |
 | XDNS (VLESS+mKCP+DNS) | 53/udp | Yes³ | ★★★☆☆ | ★☆☆☆☆ | ✅ | DNS tunnel via Xray FinalMask |
 | GooseRelay | 8444/tcp | No | ★★★★★ | ★★☆☆☆ | ⬜ | SOCKS5 via Google Apps Script, fronted as google.com, MahsaNG v16 |
+| Lantern ⁶ | 8446/tcp | No | ★★★☆☆ | ★★★★☆ | ⬜ | **Experimental**: self-hosted Lantern server for the Lantern app, run as a sidecar |
 | Telegram MTProxy | 993/tcp | No | ★★★★☆ | ★★★☆☆ | ✅ | Fake-TLS V2, direct Telegram access |
 | XHTTP (VLESS+XHTTP+Reality) | 2096/tcp | No | ★★★★★ | ★★★★☆ | ✅ | Xray-core, no domain needed |
 
 ¹ Reality borrows a public SNI via `REALITY_TARGET`, so no domain of your own is needed.
 ² CDN opens **2082** on the origin; clients connect on **443** through the CDN. Cloudflare needs a domain, CloudFront needs none. See [DNS → CDN mode](https://moav.sh/docs/DNS/#cdn-mode).
 ³ DNS tunnels need NS delegation on your domain; they all share `53/udp`.
-⁴ **No domain?** Every protocol marked **No** above (Reality, Shadowsocks-2022, WireGuard, AmneziaWG, WireGuard-over-wstunnel, Telegram MTProxy, GooseRelay, XHTTP), plus the admin dashboard (self-signed) and both bandwidth-donation relays, run without one. Run `moav` and pick "No domain", or `moav domainless`. The domain-only protocols are skipped.
+⁴ **No domain?** Every protocol marked **No** above (Reality, Shadowsocks-2022, WireGuard, AmneziaWG, WireGuard-over-wstunnel, Telegram MTProxy, GooseRelay, Lantern, XHTTP), plus the admin dashboard (self-signed) and both bandwidth-donation relays, run without one. Run `moav` and pick "No domain", or `moav domainless`. The domain-only protocols are skipped.
 ⁵ **Slipstream is deprecated** (2026-11-23): its upstream, slipstream-rust, is archived, and MasterDNS and dnstt cover the same DNS-tunnel use case. New installs ship with `ENABLE_SLIPSTREAM=false`, and `dns-router` no longer routes the `s.` subdomain, so existing Slipstream clients stop connecting after this update even if your `.env` still says `true`. To migrate: make sure `ENABLE_MASTERDNS=true` (and/or `ENABLE_DNSTT=true`) with its NS record in place (`moav doctor dns`), run `moav switch-dns dnstt+masterdns+xdns` (or set `ENABLE_SLIPSTREAM=false`), then `moav regenerate-users` and send users their new bundles. The Slipstream service and code are removed entirely in a later release.
+⁶ **Lantern is experimental and off by default** (`ENABLE_LANTERN=true` to try it). This release ships the server side only: the sidecar runs and `moav doctor lantern` checks it, but user bundles do not include Lantern yet. It runs upstream's lantern-server-manager in self-hosted mode; its admin API is bound to `127.0.0.1` and is never a public port.
 
 **Management ports** (not protocols, open only if you use them): `9443` admin dashboard · `9444` Grafana · `80/tcp` Let's Encrypt (setup only).
 
@@ -266,7 +268,7 @@ reset with `moav admin password`:
 | **Admin dashboard** | `https://your-server:9443` | any username — only the password is checked |
 | **Grafana** | `https://your-server:9444` | user `admin` |
 
-**Profiles:** `proxy`, `wireguard`, `amneziawg`, `dnstunnel`, `trusttunnel`, `telegram`, `xhttp`, `admin`, `conduit`, `snowflake`, `gooserelay`, `monitoring`, `all`
+**Profiles:** `proxy`, `wireguard`, `amneziawg`, `dnstunnel`, `trusttunnel`, `telegram`, `xhttp`, `admin`, `conduit`, `snowflake`, `gooserelay`, `lantern`, `monitoring`, `all`
 
 **Moving to a new server:** `moav export`, then on the new host `moav import moav-backup-*.tar.gz`
 and `moav migrate-ip <new-ip>`. Walkthrough in the [Setup Guide](https://moav.sh/docs/SETUP#server-migration).
@@ -478,6 +480,7 @@ client ([docs](https://moav.sh/docs/deploy/)).
 | [Slipstream](https://github.com/net2share/slipstream-rust-build) | QUIC-over-DNS (deprecated, being removed) |
 | [MasterDNS](https://github.com/masterking32/MasterDnsVPN) | ARQ + resolver load-balancing DNS tunnel |
 | [GooseRelay](https://github.com/kianmhz/GooseRelayVPN) | SOCKS5 over Google Apps Script |
+| [Lantern](https://github.com/getlantern/lantern-server-manager) | lantern-server-manager + [lantern-box](https://github.com/getlantern/lantern-box), run unmodified as a sidecar (self-hosted mode) |
 
 **Networks you can donate capacity to**
 
