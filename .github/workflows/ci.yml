@@ -80,6 +80,8 @@ jobs:
         run: bash tests/lantern-infra-test.sh
       - name: lantern provisioning (derived per-user creds in all 5 inbounds, urltest client config, real-binary traffic, revoke)
         run: bash tests/lantern-provision-test.sh
+      - name: lantern monitoring (exporter vs the pinned lantern-box Clash API, per-protocol split, secret hand-off, dashboard)
+        run: bash tests/lantern-monitoring-test.sh
       - name: moav restart applies .env changes (recreate on change)
         run: bash tests/restart-recreate-test.sh
       - name: Snell protocol wiring + add-user
