@@ -65,7 +65,7 @@ for the longer argument.
 - **Multiple protocols** — 18+ circumvention transports and fallback paths, plus optional Psiphon, Tor and MahsaNet donation integrations:
   - **High-stealth proxy** — Reality (VLESS), Trojan, Hysteria2, XHTTP (VLESS+XHTTP+Reality), CDN (VLESS+WS via Cloudflare)
   - **Full VPN** — WireGuard (direct & wstunnel), AmneziaWG
-  - **Specialty** — TrustTunnel (HTTP/2+QUIC), Telegram MTProxy (fake-TLS), Shadowsocks-2022, GooseRelay (SOCKS5 via Google Apps Script), Lantern (self-hosted lantern-box sidecar, experimental)
+  - **Specialty** — TrustTunnel (HTTP/2+QUIC), Telegram MTProxy (fake-TLS), Shadowsocks-2022, GooseRelay (SOCKS5 via Google Apps Script), Lantern (native lantern-box bearer: Samizdat, Reflex, Hysteria2X, ALGeneva; experimental)
   - **DNS tunnels** — dnstt, MasterDNS, and XDNS — all run simultaneously on port 53 via `dns-router` (Slipstream is deprecated, see below)
 - **Stealth-first** - All traffic looks like normal or garbled HTTPS, WebSocket, DNS, or IMAPS
 - **Per-user credentials** - Create, revoke, and manage users independently
@@ -216,7 +216,7 @@ Then use `moav` from anywhere. See the [Setup Guide](https://moav.sh/docs/SETUP)
 | MasterDNS | 53/udp | Yes³ | ★★★☆☆ | ★★★☆☆ | ✅ | Advanced DNS tunnel (ARQ + resolver LB), MahsaNG v16 |
 | XDNS (VLESS+mKCP+DNS) | 53/udp | Yes³ | ★★★☆☆ | ★☆☆☆☆ | ✅ | DNS tunnel via Xray FinalMask |
 | GooseRelay | 8444/tcp | No | ★★★★★ | ★★☆☆☆ | ⬜ | SOCKS5 via Google Apps Script, fronted as google.com, MahsaNG v16 |
-| Lantern ⁶ | 8446/tcp | No | ★★★☆☆ | ★★★★☆ | ⬜ | **Experimental**: self-hosted Lantern server for the Lantern app, run as a sidecar |
+| Lantern ⁶ | 8446-8450 | No | ★★★☆☆ | ★★★★☆ | ⬜ | **Experimental**: lantern-box (sing-box + Lantern's evasion protocols) serving Samizdat, Reflex, Hysteria2 for Hysteria2X, ALGeneva and Shadowsocks-2022 |
 | Telegram MTProxy | 993/tcp | No | ★★★★☆ | ★★★☆☆ | ✅ | Fake-TLS V2, direct Telegram access |
 | XHTTP (VLESS+XHTTP+Reality) | 2096/tcp | No | ★★★★★ | ★★★★☆ | ✅ | Xray-core, no domain needed |
 
@@ -225,7 +225,7 @@ Then use `moav` from anywhere. See the [Setup Guide](https://moav.sh/docs/SETUP)
 ³ DNS tunnels need NS delegation on your domain; they all share `53/udp`.
 ⁴ **No domain?** Every protocol marked **No** above (Reality, Shadowsocks-2022, WireGuard, AmneziaWG, WireGuard-over-wstunnel, Telegram MTProxy, GooseRelay, Lantern, XHTTP), plus the admin dashboard (self-signed) and both bandwidth-donation relays, run without one. Run `moav` and pick "No domain", or `moav domainless`. The domain-only protocols are skipped.
 ⁵ **Slipstream is deprecated** (2026-11-23): its upstream, slipstream-rust, is archived, and MasterDNS and dnstt cover the same DNS-tunnel use case. New installs ship with `ENABLE_SLIPSTREAM=false`, and `dns-router` no longer routes the `s.` subdomain, so existing Slipstream clients stop connecting after this update even if your `.env` still says `true`. To migrate: make sure `ENABLE_MASTERDNS=true` (and/or `ENABLE_DNSTT=true`) with its NS record in place (`moav doctor dns`), run `moav switch-dns dnstt+masterdns+xdns` (or set `ENABLE_SLIPSTREAM=false`), then `moav regenerate-users` and send users their new bundles. The Slipstream service and code are removed entirely in a later release.
-⁶ **Lantern is experimental and off by default** (`ENABLE_LANTERN=true` to try it). This release ships the server side only: the sidecar runs and `moav doctor lantern` checks it, but user bundles do not include Lantern yet. It runs upstream's lantern-server-manager in self-hosted mode; its admin API is bound to `127.0.0.1` and is never a public port.
+⁶ **Lantern is experimental and off by default** (`ENABLE_LANTERN=true` to try it). MoaV runs the upstream [lantern-box](https://github.com/getlantern/lantern-box) binary directly on a config it authors, the way it runs sing-box: Shadowsocks-2022 on `8446/tcp+udp`, Samizdat on `8447/tcp`, Reflex on `8448/tcp`, Hysteria2 (for Hysteria2X clients) on `8449/udp` and ALGeneva on `8450/tcp`; `LANTERN_PROTOCOLS` picks a subset. This release ships the server side only: the bearer runs and `moav doctor lantern` checks it, but user bundles do not include Lantern yet. There is no manager and no admin API, and nothing reports to Lantern's network.
 
 **Management ports** (not protocols, open only if you use them): `9443` admin dashboard · `9444` Grafana · `80/tcp` Let's Encrypt (setup only).
 
@@ -480,7 +480,7 @@ client ([docs](https://moav.sh/docs/deploy/)).
 | [Slipstream](https://github.com/net2share/slipstream-rust-build) | QUIC-over-DNS (deprecated, being removed) |
 | [MasterDNS](https://github.com/masterking32/MasterDnsVPN) | ARQ + resolver load-balancing DNS tunnel |
 | [GooseRelay](https://github.com/kianmhz/GooseRelayVPN) | SOCKS5 over Google Apps Script |
-| [Lantern](https://github.com/getlantern/lantern-server-manager) | lantern-server-manager + [lantern-box](https://github.com/getlantern/lantern-box), run unmodified as a sidecar (self-hosted mode) |
+| [Lantern](https://github.com/getlantern/lantern-box) | lantern-box: sing-box plus Samizdat, Reflex, ALGeneva, WATER, Hysteria2X and the Outline smart dialer; the release binary run unmodified on a MoaV-authored config |
 
 **Networks you can donate capacity to**
 

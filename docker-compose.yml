@@ -736,53 +736,61 @@ services:
       - all
 
   # ===========================================================================
-  # LANTERN: lantern-server-manager + lantern-box sidecar (opt-in)
-  # Upstream GPL-3.0 binaries run unmodified, in self-hosted "serve" mode: the
-  # manager hands out configs itself and reports nothing to Lantern's network.
-  # It owns the live peer list (configs/lantern/sing-box-config.json), the way
-  # wg0.conf owns WireGuard's; MoaV drives it through its REST API.
+  # LANTERN: native lantern-box bearer (opt-in)
+  # lantern-box is sing-box plus Lantern's evasion protocols. The upstream
+  # GPL-3.0 binary runs unmodified on a config MoaV authors, as sing-box does:
+  # no manager, no admin API, and nothing reports to Lantern's network.
+  # Handles: Shadowsocks-2022, Samizdat, Reflex, Hysteria2 (Hysteria2X), ALGeneva
   # ===========================================================================
   lantern:
     build:
       context: .
       dockerfile: dockerfiles/Dockerfile.lantern
       args:
-        LANTERN_VERSION: ${LANTERN_VERSION:-0.0.28}
+        LANTERN_VERSION: ${LANTERN_VERSION:-0.0.256}
     container_name: moav-lantern
     restart: unless-stopped
     logging: *default-logging
     networks:
       - moav_net
     ports:
-      # Same port on both sides: the manager puts its listen port into the
-      # config it hands to clients.
-      - "${PORT_LANTERN:-8446}:${PORT_LANTERN:-8446}/tcp"
-      # Manager API: admin-only (mints and revokes user access). Published on
-      # the host's loopback ONLY, for MoaV's own scripts. Never widen this bind.
-      - "127.0.0.1:${PORT_LANTERN_API:-9445}:9445/tcp"
+      # Same port on both sides: the number lantern-box listens on is the one
+      # that goes into a client's config. VPN ports only, there is no API.
+      - "${PORT_LANTERN:-8446}:${PORT_LANTERN:-8446}/tcp"                      # Shadowsocks-2022
+      - "${PORT_LANTERN:-8446}:${PORT_LANTERN:-8446}/udp"                      # Shadowsocks-2022 UDP relay
+      - "${PORT_LANTERN_SAMIZDAT:-8447}:${PORT_LANTERN_SAMIZDAT:-8447}/tcp"    # Samizdat
+      - "${PORT_LANTERN_REFLEX:-8448}:${PORT_LANTERN_REFLEX:-8448}/tcp"        # Reflex
+      - "${PORT_LANTERN_HYSTERIA2:-8449}:${PORT_LANTERN_HYSTERIA2:-8449}/udp"  # Hysteria2 (QUIC), for Hysteria2X clients
+      - "${PORT_LANTERN_ALGENEVA:-8450}:${PORT_LANTERN_ALGENEVA:-8450}/tcp"    # ALGeneva
     extra_hosts:
-      # lantern-box fetches GeoIP databases from this Lantern-run host on every
-      # start. Nothing here needs them, and a self-hosted server should not
-      # announce itself to Lantern, so the name resolves to nowhere.
+      # GeoIP null-route: lantern-box fetches GeoIP databases from this
+      # Lantern-run host on start, which would tell a third party that this IP
+      # runs lantern-box. MoaV uses no geo-routing here, so the name resolves to
+      # nowhere; traffic is unaffected. Removing this line re-allows the fetch.
       - "lanterngeo.lantern.io:127.0.0.1"
     volumes:
-      # Read-write: the manager keeps its secrets and the peer list here.
+      # Read-write: the entrypoint keeps the server keys and the config it
+      # authors here (all of it secret, none of it in git).
       - ./configs/lantern:/config
     environment:
       - ENABLE_LANTERN=${ENABLE_LANTERN:-false}
+      - LANTERN_PROTOCOLS=${LANTERN_PROTOCOLS:-}
+      - LANTERN_MASQUERADE_HOST=${LANTERN_MASQUERADE_HOST:-}
+      - LANTERN_LOG_LEVEL=${LANTERN_LOG_LEVEL:-warn}
       - PORT_LANTERN=${PORT_LANTERN:-8446}
-      - LANTERN_API_PORT=9445
-      - SERVER_IP=${SERVER_IP:-}
-      # The manager skips firewalld and systemd and runs lantern-box itself.
-      - NO_FIREWALLD=true
-      - NO_SYSTEMD=true
+      - PORT_LANTERN_SAMIZDAT=${PORT_LANTERN_SAMIZDAT:-8447}
+      - PORT_LANTERN_REFLEX=${PORT_LANTERN_REFLEX:-8448}
+      - PORT_LANTERN_HYSTERIA2=${PORT_LANTERN_HYSTERIA2:-8449}
+      - PORT_LANTERN_ALGENEVA=${PORT_LANTERN_ALGENEVA:-8450}
+      # The cover site defaults to the Reality target's host.
+      - REALITY_TARGET=${REALITY_TARGET:-}
       - TZ=${TZ:-UTC}
       - GODEBUG=multipathtcp=0
       # Default on: tunneled traffic may not reach private/infra ranges.
       - EGRESS_ISOLATION=${EGRESS_ISOLATION:-on}
     healthcheck:
-      # API answers on its certificate and lantern-box is alive (passes while
-      # the service idles with ENABLE_LANTERN=false).
+      # lantern-box is PID 1 and every inbound is bound (passes while the
+      # service idles with ENABLE_LANTERN=false).
       test: ["CMD", "/entrypoint.sh", "healthcheck"]
       interval: 30s
       timeout: 10s
@@ -792,7 +800,10 @@ services:
       - ALL
     cap_add:
       - NET_ADMIN          # UDP egress backstop (iptables OUTPUT chain)
-      - NET_BIND_SERVICE   # PORT_LANTERN below 1024
+      - NET_BIND_SERVICE   # a PORT_LANTERN* below 1024
+      - SETUID             # drop to the moav user before lantern-box starts
+      - SETGID
+      - CHOWN              # hand the runtime config to the moav user
       - DAC_OVERRIDE       # write ./configs/lantern when the checkout is not root-owned
     security_opt:
       - no-new-privileges:true

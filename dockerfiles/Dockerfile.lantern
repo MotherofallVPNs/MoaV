@@ -1,81 +1,65 @@
-# Lantern sidecar: lantern-server-manager (admin REST API) + lantern-box (the
-# sing-box fork that carries the traffic). Both are upstream GPL-3.0 binaries
-# run unmodified in their own container; MoaV only talks to the manager's API.
-#   https://github.com/getlantern/lantern-server-manager
+# Lantern: a MoaV-native lantern-box bearer.
+# lantern-box is sing-box plus Lantern's evasion protocols (Samizdat, Reflex,
+# ALGeneva, WATER, Hysteria2X, the Outline smart dialer, AmneziaWG). MoaV runs
+# the upstream GPL-3.0 release binary unmodified on a config it authors, the
+# way Dockerfile.sing-box runs sing-box. No manager, no admin API.
 #   https://github.com/getlantern/lantern-box
 #
-# Two pins, both checked at build time:
-#   1. The upstream image is pinned by digest (the multi-arch index, so amd64
-#      and arm64 are both covered). It supplies the runtime and lantern-box,
-#      which upstream installs from its apt repository when it builds the image.
-#   2. The manager binary that runs is the release asset for LANTERN_VERSION,
-#      checked against the sha256 pinned in dockerfiles/checksums/ (see
-#      docs/devdocs/CHECKSUMS.md). For the default version it is byte-identical
-#      to the one in the pinned image; a different LANTERN_VERSION in .env
-#      replaces it with that release's verified binary.
-#
 # Bumping: change LANTERN_VERSION here, in .env.example and docker-compose.yml,
-# move LANTERN_IMAGE to the matching tag and digest, run
-# scripts/update-checksums.sh.
-
-ARG LANTERN_VERSION=0.0.28
-# Global ARG so FROM can use it and `moav doctor lantern` can read one line.
-ARG LANTERN_IMAGE=getlantern/lantern-server-manager:v0.0.28@sha256:e4bff7d125a5db0673eef1363afac63c28b21c52deccd3153c6deb982ec4eb48
-
-FROM ${LANTERN_IMAGE}
+# then run scripts/update-checksums.sh (Renovate does both).
+FROM debian:bookworm-slim
 
 ARG TARGETARCH
-ARG LANTERN_VERSION
-ARG LANTERN_IMAGE
+ARG LANTERN_VERSION=0.0.256
 
-# Lantern's apt source is dropped first: lantern-box must stay the build that
-# the pinned digest carries, and the package index must not depend on a third
-# host being reachable. jq + iptables are for egress isolation, curl for the
-# verified download and the healthcheck, openssl for the API certificate.
-RUN rm -f /etc/apt/sources.list.d/fury.list && \
-    apt-get update && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
+# jq + iptables are for the config and egress isolation, openssl mints the
+# server keys and its self-signed certificate on first start.
+RUN apt-get update && apt-get install -y --no-install-recommends \
     ca-certificates \
     curl \
     iptables \
     jq \
+    libcap2-bin \
     openssl \
-    procps \
     && rm -rf /var/lib/apt/lists/*
 
-# The release tarball is checked against the sha256 pinned in dockerfiles/checksums/
+RUN groupadd -r moav && useradd -r -g moav moav
+
+WORKDIR /app
+
+# Download pre-built binary, checked against the sha256 pinned in dockerfiles/checksums/
 RUN --mount=type=bind,source=dockerfiles/fetch-verified.sh,target=/pins/fetch-verified.sh \
-    --mount=type=bind,source=dockerfiles/checksums/lantern.sha256,target=/pins/lantern.sha256 \
+    --mount=type=bind,source=dockerfiles/checksums/lantern-box.sha256,target=/pins/lantern-box.sha256 \
     ARCH=$(case "${TARGETARCH}" in \
         arm64) echo "arm64" ;; \
         *) echo "amd64" ;; \
     esac) && \
-    cd /tmp && \
-    echo "Downloading lantern-server-manager v${LANTERN_VERSION} for ${ARCH}..." && \
-    sh /pins/fetch-verified.sh fetch /pins/lantern.sha256 "${LANTERN_VERSION}" \
-        "https://github.com/getlantern/lantern-server-manager/releases/download/v${LANTERN_VERSION}/lantern-server-manager_${LANTERN_VERSION}_linux_${ARCH}.tar.gz" \
-        lantern-server-manager.tar.gz && \
-    tar -xzf lantern-server-manager.tar.gz lantern-server-manager && \
-    if cmp -s lantern-server-manager /app/server; then \
-        echo "The pinned image already carries this v${LANTERN_VERSION} release binary"; \
-    else \
-        echo "Replacing the image's manager with the v${LANTERN_VERSION} release binary"; \
-    fi && \
-    install -m 0755 lantern-server-manager /app/server && \
-    rm -f lantern-server-manager lantern-server-manager.tar.gz && \
-    /app/server --help >/dev/null && \
-    command -v lantern-box >/dev/null
+    sh /pins/fetch-verified.sh fetch /pins/lantern-box.sha256 "${LANTERN_VERSION}" \
+        "https://github.com/getlantern/lantern-box/releases/download/v${LANTERN_VERSION}/lantern-box_${LANTERN_VERSION}_linux_${ARCH}.tar.gz" \
+        lantern-box.tar.gz && \
+    tar -xzf lantern-box.tar.gz lantern-box && \
+    mv lantern-box /usr/local/bin/lantern-box && \
+    chmod +x /usr/local/bin/lantern-box && \
+    rm -f lantern-box.tar.gz && \
+    lantern-box --help >/dev/null
+
+# Allow binding to privileged ports without root
+RUN setcap cap_net_admin,cap_net_bind_service=+ep /usr/local/bin/lantern-box
 
 COPY scripts/lantern-entrypoint.sh /entrypoint.sh
 COPY scripts/lib/egress-isolation.sh /egress-isolation.sh
+COPY configs/lantern/server.template.json /usr/local/share/moav/lantern/server.template.json
 # Explicit modes: the checkout may be owner-only (umask 077) and COPY keeps that.
-RUN chmod 755 /entrypoint.sh && chmod 644 /egress-isolation.sh && mkdir -p /config
+RUN chmod 755 /entrypoint.sh && chmod 644 /egress-isolation.sh \
+    && chmod 755 /usr/local/share/moav /usr/local/share/moav/lantern \
+    && chmod 644 /usr/local/share/moav/lantern/server.template.json \
+    && mkdir -p /config
 
 # What this image was built from, for `moav doctor lantern`.
-LABEL sh.moav.lantern.version="${LANTERN_VERSION}" \
-      sh.moav.lantern.upstream-image="${LANTERN_IMAGE}"
+LABEL sh.moav.lantern.version="${LANTERN_VERSION}"
 
-# VPN port (lantern-box) and the manager API. Compose publishes the API on the
-# host's loopback only.
-EXPOSE 8446/tcp 9445/tcp
+# Shadowsocks-2022, Samizdat, Reflex, Hysteria2 (QUIC), ALGeneva. Compose
+# publishes the same numbers; there is no API port.
+EXPOSE 8446/tcp 8446/udp 8447/tcp 8448/tcp 8449/udp 8450/tcp
 
 ENTRYPOINT ["/entrypoint.sh"]

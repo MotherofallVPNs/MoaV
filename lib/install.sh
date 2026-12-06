@@ -307,10 +307,14 @@ do_uninstall() {
             echo "  - configs/gooserelay/*"
         fi
 
-        # Remove the Lantern manager's files (secrets, peer list, API certificate)
-        if [[ -f "$SCRIPT_DIR/configs/lantern/server.json" ]] || [[ -f "$SCRIPT_DIR/configs/lantern/cert.pem" ]]; then
+        # Remove Lantern's generated files (server keys, credentials, the
+        # rendered config). server.json, sing-box-config.json and crash.log are
+        # what the retired lantern-server-manager sidecar left behind.
+        if [[ -f "$SCRIPT_DIR/configs/lantern/keys.env" ]] || [[ -f "$SCRIPT_DIR/configs/lantern/cert.pem" ]] \
+           || [[ -f "$SCRIPT_DIR/configs/lantern/server.json" ]]; then
             local _lantern_file
-            for _lantern_file in server.json sing-box-config.json cert.pem key.pem crash.log; do
+            for _lantern_file in keys.env config.json cert.pem key.pem reflex-client.pem reflex-client.key \
+                                 server.json sing-box-config.json crash.log; do
                 _wrm -f "$SCRIPT_DIR/configs/lantern/$_lantern_file"
             done
             echo "  - configs/lantern/*"

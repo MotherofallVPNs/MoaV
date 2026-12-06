@@ -96,10 +96,12 @@ configs/gooserelay/*
 !configs/gooserelay/.gitkeep
 !configs/gooserelay/Code.gs.template
 
-# Lantern generated files (server.json, sing-box-config.json, cert.pem,
-# key.pem): the manager's secrets and live peer list. Keep only .gitkeep.
+# Lantern generated files (keys.env, config.json, cert.pem, key.pem,
+# reflex-client.*): server keys and credentials. Keep only .gitkeep and the
+# config template.
 configs/lantern/*
 !configs/lantern/.gitkeep
+!configs/lantern/server.template.json
 
 # Conduit lifetime rules — runtime-rewritten by update-conduit-offsets.sh.
 # Materialized from the committed .template on first monitoring start.
