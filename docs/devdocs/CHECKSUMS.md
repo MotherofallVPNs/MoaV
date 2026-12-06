@@ -120,7 +120,8 @@ the [getlantern/lantern-box](https://github.com/getlantern/lantern-box/releases)
 release for `LANTERN_VERSION` and checks it against
 `dockerfiles/checksums/lantern-box.sha256`, the same way as sing-box. The pin
 file carries `linux_amd64` and `linux_arm64` for the image, and `darwin_amd64`
-and `darwin_arm64` for `tests/lantern-infra-test.sh`, which runs the real binary
+and `darwin_arm64` for `tests/lantern-infra-test.sh` and
+`tests/lantern-provision-test.sh`, which run the real binary
 on a developer's machine.
 
 To refresh it: change `LANTERN_VERSION` in `.env.example`, `docker-compose.yml`
