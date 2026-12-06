@@ -179,6 +179,7 @@ add_user() {
     echo "  • DNS tunnels — dnstt, Slipstream, MasterDNS, XDNS"
     echo "  • Telegram MTProxy"
     echo "  • GooseRelay (if ENABLE_GOOSERELAY=true)"
+    echo "  • Lantern (if ENABLE_LANTERN=true): one lantern-box config, five protocols"
     echo ""
     echo "  Bundle: outputs/bundles/$username/  (~40 files: configs, QR codes,"
     echo "  V2Ray subscription, README.html)"
@@ -383,6 +384,16 @@ user_add_json() {
     user_result_json add "${results[@]}"
 }
 
+# lantern-box has no reload: its entrypoint renders the user roster into the
+# config on start. `user-revoke.sh` restarts it per user; a batch defers that
+# (--no-reload) and `moav regenerate-users` rewrites the roster, so both restart
+# it once here. Quiet when Lantern is off or not running.
+lantern_restart_if_serving() {
+    [[ "$(get_env_val "ENABLE_LANTERN" .env "false")" == "true" ]] || return 0
+    [[ "$(docker inspect -f '{{.State.Running}}' moav-lantern 2>/dev/null)" == "true" ]] || return 0
+    docker restart moav-lantern >/dev/null 2>&1 || true
+}
+
 # `moav user revoke|remove NAME [NAME...] --json` — per-user exit codes, one
 # proxy reload at the end (same as the text path), single JSON document.
 user_revoke_json() {
@@ -420,6 +431,7 @@ user_revoke_json() {
         fi
     done
     [[ -x ./scripts/reload-proxy.sh ]] && { ./scripts/reload-proxy.sh >&2 || true; }
+    lantern_restart_if_serving >&2
     user_result_json remove "${results[@]}"
 }
 
@@ -525,6 +537,7 @@ cmd_user() {
                 ./scripts/user-revoke.sh "$_u" --no-reload || true
             done
             [[ -x ./scripts/reload-proxy.sh ]] && ./scripts/reload-proxy.sh || true
+            lantern_restart_if_serving
             ;;
         package|pkg)
             if [[ -z "$username" ]]; then
@@ -676,6 +689,18 @@ cmd_regenerate_users() {
     local masterdns_public_subdomain=$(get_env_val "MASTERDNS_PUBLIC_SUBDOMAIN" .env "")
     local enable_gooserelay=$(get_env_val "ENABLE_GOOSERELAY" .env "false")
     local port_goose=$(get_env_val "PORT_GOOSE" .env "8444")
+    local enable_lantern lantern_protocols lantern_masquerade_host lantern_algeneva_strategy port_lantern
+    local port_lantern_samizdat port_lantern_reflex port_lantern_hysteria2 port_lantern_algeneva reality_target
+    enable_lantern=$(get_env_val "ENABLE_LANTERN" .env "false")
+    lantern_protocols=$(get_env_val "LANTERN_PROTOCOLS" .env "")
+    lantern_masquerade_host=$(get_env_val "LANTERN_MASQUERADE_HOST" .env "")
+    lantern_algeneva_strategy=$(get_env_val "LANTERN_ALGENEVA_STRATEGY" .env "")
+    port_lantern=$(get_env_val "PORT_LANTERN" .env "8446")
+    port_lantern_samizdat=$(get_env_val "PORT_LANTERN_SAMIZDAT" .env "8447")
+    port_lantern_reflex=$(get_env_val "PORT_LANTERN_REFLEX" .env "8448")
+    port_lantern_hysteria2=$(get_env_val "PORT_LANTERN_HYSTERIA2" .env "8449")
+    port_lantern_algeneva=$(get_env_val "PORT_LANTERN_ALGENEVA" .env "8450")
+    reality_target=$(get_env_val "REALITY_TARGET" .env "dl.google.com:443")
     local enable_trusttunnel=$(get_env_val "ENABLE_TRUSTTUNNEL" .env "true")
     local enable_xhttp=$(get_env_val "ENABLE_XHTTP" .env "true")
     local port_xhttp=$(get_env_val "PORT_XHTTP" .env "2096")
@@ -732,6 +757,16 @@ cmd_regenerate_users() {
             -e "MASTERDNS_PUBLIC_SUBDOMAIN=${masterdns_public_subdomain:-}" \
             -e "ENABLE_GOOSERELAY=${enable_gooserelay:-false}" \
             -e "PORT_GOOSE=${port_goose:-8444}" \
+            -e "ENABLE_LANTERN=${enable_lantern:-false}" \
+            -e "LANTERN_PROTOCOLS=${lantern_protocols:-}" \
+            -e "LANTERN_MASQUERADE_HOST=${lantern_masquerade_host:-}" \
+            -e "LANTERN_ALGENEVA_STRATEGY=${lantern_algeneva_strategy:-}" \
+            -e "REALITY_TARGET=${reality_target:-dl.google.com:443}" \
+            -e "PORT_LANTERN=${port_lantern:-8446}" \
+            -e "PORT_LANTERN_SAMIZDAT=${port_lantern_samizdat:-8447}" \
+            -e "PORT_LANTERN_REFLEX=${port_lantern_reflex:-8448}" \
+            -e "PORT_LANTERN_HYSTERIA2=${port_lantern_hysteria2:-8449}" \
+            -e "PORT_LANTERN_ALGENEVA=${port_lantern_algeneva:-8450}" \
             -e "ENABLE_TRUSTTUNNEL=${enable_trusttunnel:-true}" \
             -e "ENABLE_XHTTP=${enable_xhttp:-true}" \
             -e "PORT_XHTTP=${port_xhttp:-2096}" \
@@ -752,7 +787,7 @@ cmd_regenerate_users() {
             -e "PORT_DNS=${port_dns:-53}" \
             -e "PORT_XDNS=${port_xdns:-53}" \
         --entrypoint /bin/bash \
-        bootstrap -c 'export STATE_DIR=/state; source /app/lib/common.sh; source /app/lib/sing-box.sh; source /app/lib/xray.sh; source /app/lib/sync.sh; source /app/lib/provision.sh; source /app/lib/amneziawg.sh; if [ "${ENABLE_AMNEZIAWG:-true}" = true ]; then generate_amneziawg_config; fi; provision_all_users force'; then
+        bootstrap -c 'export STATE_DIR=/state; source /app/lib/common.sh; source /app/lib/sing-box.sh; source /app/lib/xray.sh; source /app/lib/sync.sh; source /app/lib/lantern.sh; source /app/lib/provision.sh; source /app/lib/amneziawg.sh; if [ "${ENABLE_AMNEZIAWG:-true}" = true ]; then generate_amneziawg_config; fi; provision_all_users force'; then
         user_count=$(echo "$users_found" | wc -w | tr -d ' ')
         echo -e "  ${GREEN}✓${NC} provisioning run finished"
     else
@@ -783,6 +818,8 @@ cmd_regenerate_users() {
     if [[ "${enable_amneziawg:-true}" == "true" ]] && [[ "$(docker inspect -f '{{.State.Running}}' moav-amneziawg 2>/dev/null)" == "true" ]]; then
         docker restart moav-amneziawg >/dev/null 2>&1 || true
     fi
+    # Lantern renders its user roster on start; the run above rewrote it.
+    lantern_restart_if_serving
     echo ""
 
     if [[ $user_count -gt 0 ]]; then

@@ -38,8 +38,8 @@ subscription entry:
 
 **Never donated**, forced off regardless of `.env`:
 
-WireGuard · AmneziaWG · TrustTunnel · GooseRelay · dnstt · Slipstream (deprecated) ·
-MasterDNS · XDNS
+WireGuard · AmneziaWG · TrustTunnel · GooseRelay · Lantern · dnstt ·
+Slipstream (deprecated) · MasterDNS · XDNS
 
 The reason is the same for all of them: each needs something the recipient
 cannot get from a pasted link — a client-side daemon, a `wg`/`awg` tunnel

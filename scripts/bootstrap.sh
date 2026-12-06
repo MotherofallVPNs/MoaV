@@ -17,6 +17,7 @@ source /app/lib/slipstream.sh
 source /app/lib/masterdns.sh
 source /app/lib/gooserelay.sh
 source /app/lib/telemt.sh
+source /app/lib/lantern.sh
 source /app/lib/sync.sh
 source /app/lib/provision.sh   # shared "materialize every user" path (see A8)
 
@@ -375,6 +376,15 @@ export ENABLE_MASTERDNS="${ENABLE_MASTERDNS:-true}"
 export MASTERDNS_SUBDOMAIN="${MASTERDNS_SUBDOMAIN:-m}"
 export MASTERDNS_PUBLIC_SUBDOMAIN="${MASTERDNS_PUBLIC_SUBDOMAIN:-}"
 export ENABLE_GOOSERELAY="${ENABLE_GOOSERELAY:-false}"
+export ENABLE_LANTERN="${ENABLE_LANTERN:-false}"
+export LANTERN_PROTOCOLS="${LANTERN_PROTOCOLS:-}"
+export LANTERN_MASQUERADE_HOST="${LANTERN_MASQUERADE_HOST:-}"
+export LANTERN_ALGENEVA_STRATEGY="${LANTERN_ALGENEVA_STRATEGY:-}"
+export PORT_LANTERN="${PORT_LANTERN:-8446}"
+export PORT_LANTERN_SAMIZDAT="${PORT_LANTERN_SAMIZDAT:-8447}"
+export PORT_LANTERN_REFLEX="${PORT_LANTERN_REFLEX:-8448}"
+export PORT_LANTERN_HYSTERIA2="${PORT_LANTERN_HYSTERIA2:-8449}"
+export PORT_LANTERN_ALGENEVA="${PORT_LANTERN_ALGENEVA:-8450}"
 export ENABLE_TRUSTTUNNEL="${ENABLE_TRUSTTUNNEL:-true}"
 export ENABLE_XHTTP="${ENABLE_XHTTP:-true}"
 export PORT_XHTTP="${PORT_XHTTP:-2096}"
@@ -599,6 +609,23 @@ if [[ "${ENABLE_GOOSERELAY:-false}" == "true" ]]; then
     fi
 else
     log_info "GooseRelay is disabled, skipping configuration"
+fi
+
+# -----------------------------------------------------------------------------
+# Lantern server keys (before creating users). The lantern container mints the
+# same keys on its first start, but bootstrap runs first and the user bundles
+# need them: the master key every per-user credential is derived from, and the
+# server keys and certificate a client config carries. Kept across
+# re-bootstraps: configs/lantern/keys.env is never rewritten once it exists.
+# -----------------------------------------------------------------------------
+if [[ "${ENABLE_LANTERN:-false}" == "true" ]]; then
+    if lantern_ensure_keys; then
+        log_info "Lantern server keys ready (configs/lantern)"
+    else
+        log_error "Lantern server keys could not be prepared; user bundles will not include Lantern"
+    fi
+else
+    log_info "Lantern is disabled, skipping configuration"
 fi
 
 # -----------------------------------------------------------------------------
@@ -1151,6 +1178,11 @@ chmod -R o-rwx /outputs/ 2>/dev/null || true
 for _d in wireguard amneziawg; do
     [[ -d "/configs/$_d" ]] && chmod -R o-rwx "/configs/$_d" 2>/dev/null || true
 done
+# Lantern: keys and certificates read-only for the admin group (the pass above
+# made them group-writable), the roster and the rendered config writable, and
+# no world bits on any of them. Only its generated files: the tracked template
+# beside them stays readable.
+lantern_secure_files /configs/lantern
 for _d in sing-box xray trusttunnel telemt; do
     [[ -d "/configs/$_d" ]] && chmod -R o+rX,o-w "/configs/$_d" 2>/dev/null || true
 done

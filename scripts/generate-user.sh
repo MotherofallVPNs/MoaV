@@ -19,6 +19,7 @@ source /app/lib/sing-box.sh
 source /app/lib/moav-bundle.sh
 source /app/lib/trusttunnel.sh
 source /app/lib/xray.sh
+source /app/lib/lantern.sh
 source /app/lib/bundle-readme.sh
 
 # Default state directory if not set
@@ -695,6 +696,27 @@ if [[ "${ENABLE_XDNS:-false}" == "true" ]] && [[ -n "${DOMAIN:-}" ]]; then
             xray_write_xdns_bundle "$OUTPUT_DIR" "$USER_ID" "$_xdns_uuid"
             log_info "  - XDNS configs generated"
         fi
+    fi
+fi
+
+# -----------------------------------------------------------------------------
+# Generate the Lantern client config (if enabled): one lantern-box config that
+# races all of this user's Lantern protocols. lib/lantern.sh derives the user's
+# credentials from the server's master key, so nothing per-user is stored and a
+# regenerate renders the same file.
+# -----------------------------------------------------------------------------
+if [[ "${ENABLE_LANTERN:-false}" == "true" ]]; then
+    # Always (re)assert the user on the server side, like the WireGuard peers:
+    # this is what heals a roster lost to a wipe or a failed add.
+    if ! lantern_add_user "$USER_ID"; then
+        log_warn "  - Lantern left out for $USER_ID (could not provision the user)"
+    elif [[ -f "$OUTPUT_DIR/lantern.json" ]] && [[ "$FORCE_REGENERATE" != "force" ]]; then
+        log_info "  - Lantern config exists, skipping"
+    elif lantern_write_client_bundle "$OUTPUT_DIR" "$USER_ID"; then
+        BUNDLE_CHANGED=true
+        log_info "  - Lantern config generated (auto-failover across: $(lantern_protocols))"
+    else
+        log_warn "  - Lantern config could not be generated for $USER_ID"
     fi
 fi
 

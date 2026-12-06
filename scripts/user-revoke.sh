@@ -9,6 +9,7 @@ set -euo pipefail
 #   - singbox-user-revoke.sh
 #   - wg-user-revoke.sh
 #   - awg-user-revoke.sh
+# and removes the user from Lantern through scripts/lib/lantern.sh.
 #
 # For individual services, use the specific scripts directly.
 # =============================================================================
@@ -17,6 +18,8 @@ SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
 cd "$SCRIPT_DIR/.."
 
 source scripts/lib/common.sh
+source scripts/lib/lantern.sh
+LANTERN_CONFIG_DIR="configs/lantern"
 
 USERNAME=""
 KEEP_BUNDLE=""
@@ -124,7 +127,7 @@ REVOKED=false
 # Revoke from proxy transports
 # -----------------------------------------------------------------------------
 if proxy_user_exists; then
-    log_info "[1/3] Revoking from proxy transports..."
+    log_info "[1/4] Revoking from proxy transports..."
     if "$SCRIPT_DIR/singbox-user-revoke.sh" "$USERNAME" ${NO_RELOAD:+"$NO_RELOAD"}; then
         log_info "✓ Revoked from proxy transports"
         REVOKED=true
@@ -132,7 +135,7 @@ if proxy_user_exists; then
         log_error "✗ Failed to revoke from proxy transports"
     fi
 else
-    log_info "[1/3] User not found in proxy transports (skipping)"
+    log_info "[1/4] User not found in proxy transports (skipping)"
 fi
 
 echo ""
@@ -141,7 +144,7 @@ echo ""
 # Revoke from WireGuard
 # -----------------------------------------------------------------------------
 if [[ -f "configs/wireguard/wg0.conf" ]] && grep -q "# $USERNAME\$" "configs/wireguard/wg0.conf" 2>/dev/null; then
-    log_info "[2/3] Revoking from WireGuard..."
+    log_info "[2/4] Revoking from WireGuard..."
     if "$SCRIPT_DIR/wg-user-revoke.sh" "$USERNAME"; then
         log_info "✓ Revoked from WireGuard"
         REVOKED=true
@@ -149,7 +152,7 @@ if [[ -f "configs/wireguard/wg0.conf" ]] && grep -q "# $USERNAME\$" "configs/wir
         log_error "✗ Failed to revoke from WireGuard"
     fi
 else
-    log_info "[2/3] User not found in WireGuard (skipping)"
+    log_info "[2/4] User not found in WireGuard (skipping)"
 fi
 
 echo ""
@@ -158,7 +161,7 @@ echo ""
 # Revoke from AmneziaWG
 # -----------------------------------------------------------------------------
 if [[ -f "configs/amneziawg/awg0.conf" ]] && grep -q "# $USERNAME\$" "configs/amneziawg/awg0.conf" 2>/dev/null; then
-    log_info "[3/3] Revoking from AmneziaWG..."
+    log_info "[3/4] Revoking from AmneziaWG..."
     if "$SCRIPT_DIR/awg-user-revoke.sh" "$USERNAME"; then
         log_info "✓ Revoked from AmneziaWG"
         REVOKED=true
@@ -166,7 +169,30 @@ if [[ -f "configs/amneziawg/awg0.conf" ]] && grep -q "# $USERNAME\$" "configs/am
         log_error "✗ Failed to revoke from AmneziaWG"
     fi
 else
-    log_info "[3/3] User not found in AmneziaWG (skipping)"
+    log_info "[3/4] User not found in AmneziaWG (skipping)"
+fi
+
+echo ""
+
+# -----------------------------------------------------------------------------
+# Revoke from Lantern. Not gated on ENABLE_LANTERN: a user who is in the roster
+# is served the next time the bearer starts, so they are removed even while it
+# is switched off. --no-reload defers the restart to the caller (batch revoke).
+# -----------------------------------------------------------------------------
+if lantern_user_exists "$USERNAME"; then
+    log_info "[4/4] Revoking from Lantern..."
+    if lantern_remove_user "$USERNAME"; then
+        log_info "✓ Revoked from Lantern"
+        REVOKED=true
+        if [[ -z "$NO_RELOAD" ]] && svc_running lantern; then
+            log_info "Restarting Lantern to drop the user..."
+            svc_restart lantern || log_warn "Timed out restarting Lantern (fix with: moav restart lantern)"
+        fi
+    else
+        log_error "✗ Failed to revoke from Lantern"
+    fi
+else
+    log_info "[4/4] User not found in Lantern (skipping)"
 fi
 
 echo ""
