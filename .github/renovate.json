@@ -221,7 +221,7 @@
         "(?:^|[\\s{])LANTERN_VERSION(?:=|:-)(?<currentValue>[^\\s}\"\\']+)"
       ],
       "datasourceTemplate": "github-releases",
-      "depNameTemplate": "getlantern/lantern-server-manager",
+      "depNameTemplate": "getlantern/lantern-box",
       "extractVersionTemplate": "^v(?<version>.+)$"
     },
     {
