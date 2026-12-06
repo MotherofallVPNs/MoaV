@@ -422,8 +422,11 @@ configs/newproto/server.pub
 
 - [ ] If custom exporter: create `exporters/newproto/main.py` + `Dockerfile`
   - Follow pattern from `exporters/wireguard/` (docker exec + parsing) or `exporters/conduit/` (log tailing)
+  - If the protocol has an API that needs a secret, follow `exporters/lantern/`: the protocol's
+    entrypoint publishes the secret in a state file on a volume only the two containers mount.
+    Never pass it through `environment:` (`docker inspect` prints it)
   - Use metric prefix `newproto_` for all custom metrics
-  - Port: pick next available (check existing: 9100, 9101, 9102, 9351, 9586, 9587)
+  - Port: pick next available (check existing: 9100, 9101, 9102-9107, 9351, 9586, 9587)
 - [ ] If official exporter: use pre-built Docker image in docker-compose.yml
 
 ### 8c. `docker-compose.yml` — Add exporter service(s)

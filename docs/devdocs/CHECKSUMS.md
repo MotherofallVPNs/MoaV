@@ -120,16 +120,18 @@ the [getlantern/lantern-box](https://github.com/getlantern/lantern-box/releases)
 release for `LANTERN_VERSION` and checks it against
 `dockerfiles/checksums/lantern-box.sha256`, the same way as sing-box. The pin
 file carries `linux_amd64` and `linux_arm64` for the image, and `darwin_amd64`
-and `darwin_arm64` for `tests/lantern-infra-test.sh` and
-`tests/lantern-provision-test.sh`, which run the real binary
-on a developer's machine.
+and `darwin_arm64` for `tests/lantern-infra-test.sh`,
+`tests/lantern-provision-test.sh` and `tests/lantern-monitoring-test.sh`, which
+run the real binary on a developer's machine.
 
 To refresh it: change `LANTERN_VERSION` in `.env.example`, `docker-compose.yml`
 and `Dockerfile.lantern`, run `scripts/update-checksums.sh`, and compare the new
 lines with the release's own `lantern-box_<version>_checksums.txt`. Then run
 `bash tests/lantern-infra-test.sh`: it renders MoaV's server config and has the
 new binary check it, which is what catches a release that renamed or dropped an
-inbound option. Upstream tags a release on almost every merge, so expect a bump
+inbound option. `bash tests/lantern-monitoring-test.sh` does the same for the
+monitoring path: it passes traffic over all five protocols and fails if the new
+binary's Clash API no longer reports the inbound tags `lantern-exporter` maps. Upstream tags a release on almost every merge, so expect a bump
 in most of Renovate's weekly runs.
 
 ## Adding a download
