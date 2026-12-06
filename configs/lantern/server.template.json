@@ -13,7 +13,7 @@
       "password": "${LANTERN_SS_PSK}",
       "users": [
         {
-          "name": "bootstrap",
+          "name": "moav.bootstrap",
           "password": "${LANTERN_SS_USER_PSK}"
         }
       ]
@@ -50,7 +50,7 @@
       "listen_port": "${PORT_LANTERN_HYSTERIA2}",
       "users": [
         {
-          "name": "bootstrap",
+          "name": "moav.bootstrap",
           "password": "${LANTERN_PASSWORD}"
         }
       ],
@@ -71,7 +71,7 @@
       "listen_port": "${PORT_LANTERN_ALGENEVA}",
       "users": [
         {
-          "username": "bootstrap",
+          "username": "moav.bootstrap",
           "password": "${LANTERN_PASSWORD}"
         }
       ]

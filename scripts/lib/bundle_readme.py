@@ -151,6 +151,9 @@ cdn = link("cdn-vless.txt")
 # guide lives in this README, not a separate instructions .txt).
 md = instr("masterdns-client_config.toml")
 gr = instr("gooserelay-client_config.json")
+# Lantern ships one lantern-box client config (no share link, no QR: it holds a
+# certificate and a key, and a lantern-box client takes a file).
+lantern = instr("lantern.json")
 # TrustTunnel ships .toml (client config) + .json (credentials); either proves it.
 tt_present = any(os.path.isfile(os.path.join(OUT, n))
                  for n in ("trusttunnel.toml", "trusttunnel.json"))
@@ -197,6 +200,8 @@ repl = {
     "MASTERDNS_DISPLAY": "" if md else "display:none",
     "CONFIG_GOOSERELAY": val_or(gr, absent_extra("GooseRelay")),
     "GOOSERELAY_DISPLAY": "" if gr else "display:none",
+    "CONFIG_LANTERN": val_or(lantern, "Lantern not enabled"),
+    "LANTERN_DISPLAY": "" if lantern else "display:none",
 
     # #73: hide a protocol's whole section + its TOC entry when the user's
     # bundle has no artifact for it (a disabled/not-running protocol), instead

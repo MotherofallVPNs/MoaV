@@ -313,7 +313,7 @@ do_uninstall() {
         if [[ -f "$SCRIPT_DIR/configs/lantern/keys.env" ]] || [[ -f "$SCRIPT_DIR/configs/lantern/cert.pem" ]] \
            || [[ -f "$SCRIPT_DIR/configs/lantern/server.json" ]]; then
             local _lantern_file
-            for _lantern_file in keys.env config.json cert.pem key.pem reflex-client.pem reflex-client.key \
+            for _lantern_file in keys.env config.json users.json cert.pem key.pem reflex-client.pem reflex-client.key \
                                  server.json sing-box-config.json crash.log; do
                 _wrm -f "$SCRIPT_DIR/configs/lantern/$_lantern_file"
             done

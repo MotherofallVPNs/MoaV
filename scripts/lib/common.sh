@@ -335,7 +335,7 @@ apply_donate_mode() {
     # delegation, which a recipient pasting a share link does not have.
     export ENABLE_WIREGUARD=false ENABLE_AMNEZIAWG=false ENABLE_TRUSTTUNNEL=false \
            ENABLE_GOOSERELAY=false ENABLE_DNSTT=false ENABLE_SLIPSTREAM=false \
-           ENABLE_MASTERDNS=false ENABLE_XDNS=false
+           ENABLE_MASTERDNS=false ENABLE_XDNS=false ENABLE_LANTERN=false
 
     _dm() { [[ "$list" == *" $1 "* ]]; }
     _dm reality     && export ENABLE_REALITY=true   || export ENABLE_REALITY=false

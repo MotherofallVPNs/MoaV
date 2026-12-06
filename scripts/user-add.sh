@@ -19,6 +19,8 @@ set -euo pipefail
 # This is the master script that calls individual service scripts:
 #   - singbox-user-add.sh (Reality, Trojan, Hysteria2)
 #   - wg-user-add.sh (WireGuard)
+# AmneziaWG and Lantern are added here through their shared libs
+# (scripts/lib/amneziawg.sh, scripts/lib/lantern.sh).
 # =============================================================================
 
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
@@ -33,6 +35,7 @@ source scripts/lib/slipstream.sh
 source scripts/lib/masterdns.sh
 source scripts/lib/gooserelay.sh
 source scripts/lib/telemt.sh
+source scripts/lib/lantern.sh     # LANTERN_CONFIG_DIR is re-set to the host path below
 
 # compose_timeout moved to scripts/lib/common.sh (shared with wg-user-add.sh,
 # which had the same wedge-prone bare `docker compose exec` calls).
@@ -220,6 +223,7 @@ _fix_perms() {
 for _dir in "outputs/bundles" "state/users" "configs/sing-box" "configs/xray" "configs/amneziawg" "configs/wireguard" "configs/trusttunnel" "configs/telemt"; do
     _fix_perms "$_dir"
 done
+[[ "${ENABLE_LANTERN:-false}" == "true" ]] && _fix_perms "configs/lantern"
 # Also fix state/ parent and config files that may be root-owned
 for _dir in "state" "configs/amneziawg" "configs/wireguard"; do
     _fix_perms "$_dir"
@@ -255,6 +259,8 @@ ${ENABLE_WIREGUARD:-true} configs/wireguard/wg0.conf
 ${ENABLE_AMNEZIAWG:-true} configs/amneziawg/awg0.conf
 ${ENABLE_TRUSTTUNNEL:-true} configs/trusttunnel/credentials.toml
 ${ENABLE_TELEMT:-true} configs/telemt/config.toml
+${ENABLE_LANTERN:-false} configs/lantern/users.json
+${ENABLE_LANTERN:-false} configs/lantern/config.json
 EOF
     if [[ -d state/users && ! -w state/users ]]; then blocked="$blocked state/users"; fi
     [[ -z "$blocked" ]] && return 0
@@ -280,6 +286,7 @@ _preflight_config_writes || exit 1
 STATE_DIR="${STATE_DIR:-state}"
 AWG_CONFIG_DIR="configs/amneziawg"
 GOOSERELAY_CONFIG_DIR="configs/gooserelay"
+LANTERN_CONFIG_DIR="configs/lantern"
 
 # $STATE_DIR/keys exists in the containers but not on the host, so hydrate it
 # from the client-facing copies bootstrap publishes; keeps the shared generators
@@ -319,7 +326,7 @@ for USERNAME in "${USERNAMES[@]}"; do
     # Add to sing-box (Reality, Trojan, AnyTLS, Hysteria2)
     # -------------------------------------------------------------------------
     if [[ -f "configs/sing-box/config.json" ]]; then
-        log_info "[1/3] Adding to sing-box (Reality, Trojan, AnyTLS, Hysteria2)..."
+        log_info "[1/4] Adding to sing-box (Reality, Trojan, AnyTLS, Hysteria2)..."
         if "$SCRIPT_DIR/singbox-user-add.sh" "$USERNAME" $RELOAD_FLAG; then
             log_info "✓ sing-box user added"
         else
@@ -327,7 +334,7 @@ for USERNAME in "${USERNAMES[@]}"; do
             log_error "✗ Failed to add sing-box user"
         fi
     else
-        log_info "[1/3] Skipping sing-box (not configured)"
+        log_info "[1/4] Skipping sing-box (not configured)"
     fi
 
     echo ""
@@ -344,7 +351,7 @@ for USERNAME in "${USERNAMES[@]}"; do
         # It is also no longer needed: keys are generated locally (no container)
         # and wg-user-add.sh already degrades to "config will apply on next
         # start" when the container is down, exactly like AmneziaWG.
-        log_info "[2/3] Adding to WireGuard..."
+        log_info "[2/4] Adding to WireGuard..."
         if "$SCRIPT_DIR/wg-user-add.sh" "$USERNAME" $RELOAD_FLAG; then
             log_info "✓ WireGuard peer added"
         else
@@ -352,7 +359,7 @@ for USERNAME in "${USERNAMES[@]}"; do
             log_error "✗ Failed to add WireGuard peer"
         fi
     else
-        log_info "[2/3] Skipping WireGuard (not enabled or not configured)"
+        log_info "[2/4] Skipping WireGuard (not enabled or not configured)"
     fi
 
     echo ""
@@ -361,7 +368,7 @@ for USERNAME in "${USERNAMES[@]}"; do
     # Add to AmneziaWG
     # -------------------------------------------------------------------------
     if [[ "${ENABLE_AMNEZIAWG:-true}" == "true" ]] && [[ -f "configs/amneziawg/awg0.conf" ]]; then
-        log_info "[3/3] Adding to AmneziaWG..."
+        log_info "[3/4] Adding to AmneziaWG..."
         (
             # Generate the keypair, allocate the next free IP and append the
             # [Peer] block via the shared lib — the same code the container path
@@ -423,7 +430,42 @@ for USERNAME in "${USERNAMES[@]}"; do
             log_error "✗ Failed to add AmneziaWG peer"
         }
     else
-        log_info "[3/3] Skipping AmneziaWG (not enabled or not configured)"
+        log_info "[3/4] Skipping AmneziaWG (not enabled or not configured)"
+    fi
+
+    echo ""
+
+    # -------------------------------------------------------------------------
+    # Add to Lantern (lantern-box: Shadowsocks-2022, Samizdat, Reflex,
+    # Hysteria2X, ALGeneva). Shared lib, the same code the container path runs:
+    # it derives the user's credentials from the server's master key, records
+    # them in the roster and writes the all-in-one client config.
+    # -------------------------------------------------------------------------
+    if [[ "${ENABLE_LANTERN:-false}" == "true" ]]; then
+        log_info "[4/4] Adding to Lantern..."
+        # The client config carries the server address; resolve it once here
+        # (the sing-box step does the same in its own process).
+        SERVER_IP="${SERVER_IP:-$(curl -s --max-time 5 https://api.ipify.org 2>/dev/null || echo "")}"
+        [[ "${SERVER_IPV6:-}" == "disabled" ]] && SERVER_IPV6=""
+        if lantern_add_user "$USERNAME" && lantern_write_client_bundle "$OUTPUT_DIR" "$USERNAME"; then
+            log_info "✓ Lantern user added (auto-failover across: $(lantern_protocols))"
+            # lantern-box has no reload: the user is served once the container
+            # restarts and re-renders its config from the roster. Batch mode
+            # restarts once at the end.
+            if [[ "$BATCH_MODE" != "true" ]]; then
+                if svc_running lantern; then
+                    log_info "Restarting Lantern to apply the new user..."
+                    svc_restart lantern || log_warn "Timed out restarting Lantern (fix with: moav restart lantern)"
+                else
+                    log_info "Lantern not running, the user will be served on next start"
+                fi
+            fi
+        else
+            ERRORS+=("lantern")
+            log_error "✗ Failed to add Lantern user"
+        fi
+    else
+        log_info "[4/4] Skipping Lantern (not enabled)"
     fi
 
 echo ""
@@ -633,6 +675,15 @@ if [[ "$BATCH_MODE" == "true" ]] && [[ ${#CREATED_USERS[@]} -gt 0 ]]; then
             log_info "Restarting telemt..."
             svc_restart telemt || log_warn "Timed out restarting telemt"
             log_info "✓ telemt restarted"
+        fi
+    fi
+
+    # Restart Lantern (it renders the roster into its config on start)
+    if [[ "${ENABLE_LANTERN:-false}" == "true" ]]; then
+        if svc_running lantern; then
+            log_info "Restarting Lantern..."
+            svc_restart lantern || log_warn "Timed out restarting Lantern"
+            log_info "✓ Lantern restarted"
         fi
     fi
 fi

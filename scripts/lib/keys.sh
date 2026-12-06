@@ -187,3 +187,28 @@ wg_keypair() {
     [[ -n "${priv:-}" && -n "${pub:-}" ]] || return 1
     printf '%s\n%s\n' "$priv" "$pub"
 }
+
+# keys_derive_hex <label>... — deterministic secrets from a master key.
+# Prints HMAC-SHA256(master, label) as 64 hex characters, one line per label,
+# so a credential that depends only on the master key and a name (a user, a
+# protocol) is the same every time it is derived: nothing per-user has to be
+# stored, and a server config can always be rebuilt from the list of names.
+#
+# The master key (hex, at least 16 bytes) is read from STDIN, never passed as an
+# argument: `openssl dgst -macopt hexkey:…` would do the same job but puts the
+# key in argv, which `ps` shows to every local account. python3 is already a
+# hard dependency of both provisioning paths (lib/bundle_readme.py).
+keys_derive_hex() {
+    [[ $# -gt 0 ]] || return 1
+    python3 -c '
+import hashlib, hmac, sys
+try:
+    key = bytes.fromhex(sys.stdin.read().strip())
+except ValueError:
+    sys.exit(1)
+if len(key) < 16:
+    sys.exit(1)
+for label in sys.argv[1:]:
+    print(hmac.new(key, label.encode(), hashlib.sha256).hexdigest())
+' "$@"
+}

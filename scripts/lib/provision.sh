@@ -18,8 +18,9 @@
 # means users can't connect at all.
 #
 # Requires (sourced by the caller first): lib/common.sh, lib/sing-box.sh,
-# lib/xray.sh, lib/sync.sh. Runs inside the bootstrap container, so paths are the
-# container ones (/state, /configs, /outputs, /app).
+# lib/xray.sh, lib/sync.sh, and lib/lantern.sh when Lantern is enabled. Runs
+# inside the bootstrap container, so paths are the container ones (/state,
+# /configs, /outputs, /app).
 
 # provision_user <user_id> [force]
 # Materialize one user's bundle. Returns 0 on success, 1 on failure — never
@@ -86,6 +87,13 @@ provision_all_users() {
             echo "  $bu … SKIPPED (bundle exists but no credentials in state)"
             orphan=$((orphan + 1))
         done
+    fi
+
+    # 2c. Lantern keeps its users in a roster that step 2 re-asserted for every
+    # user in state (generate-user.sh -> lantern_add_user). Drop the ones that
+    # are no longer in state, so a rebuild from state also revokes.
+    if [[ "${ENABLE_LANTERN:-false}" == "true" ]] && declare -F lantern_prune_users >/dev/null 2>&1; then
+        lantern_prune_users "$users_dir" || true
     fi
 
     # 3. reconcile — must run even if some bundles failed above

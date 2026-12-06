@@ -39,6 +39,11 @@ echo "lantern native lantern-box bearer"
 TMP="$(mktemp -d)"; trap 'rm -rf "$TMP"' EXIT
 # shellcheck source=scripts/lib/common.sh
 source "$ROOT/scripts/lib/common.sh"   # get_env_val
+# The server keys moved to the provisioning library the entrypoint sources
+# (scripts/lib/lantern.sh), so bootstrap and `moav user add` mint the same ones.
+LIB="$ROOT/scripts/lib/lantern.sh"
+# shellcheck source=scripts/lib/lantern.sh
+source "$LIB"
 
 # Print one compose service block. Service keys are the only 2-space-indented names.
 service_block() {
@@ -221,39 +226,52 @@ check "no OTLP endpoint is inherited (telemetry stays off)" grep -qF 'unset OTEL
 leaks="$(grep -nE '^[[:space:]]*(echo|printf) .*\$\{?LANTERN_(SS_PSK|SS_USER_PSK|SAMIZDAT_PRIVATE_KEY|SAMIZDAT_SHORT_ID|PASSWORD|REFLEX_TOKEN)' "$ENTRY" \
     | grep -v '>> "\$KEYS_FILE"' || true)"
 [ -z "$leaks" ] && ok "no key or credential is written to the log" || bad "the entrypoint prints a secret: $leaks"
+check "the entrypoint sources the provisioning library (baked in at /lantern.sh)" \
+    sh -c "grep -qxF 'LANTERN_LIB=\"\${LANTERN_LIB:-/lantern.sh}\"' '$ENTRY' && grep -qxF '. \"\$LANTERN_LIB\"' '$ENTRY'"
+check "the image carries the library, world-readable under any umask" \
+    sh -c "grep -qxF 'COPY scripts/lib/lantern.sh /lantern.sh' '$DOCKERFILE' && grep -qE 'chmod 644 .*/lantern\.sh' '$DOCKERFILE'"
+check "a library change rebuilds lantern (it is baked into the image)" \
+    grep -qE 'scripts/lib/lantern\.sh\) +svc="lantern"' "$ROOT/lib/update.sh"
+check "the users are rendered into the config before it is validated" \
+    before 'lantern_config_sync "$CONFIG_FILE" "$CONFIG_DIR"' 'check_out="$(lantern-box check --config "$RUNTIME_CONFIG"'
 
 # --- 5. entrypoint: its own functions, run for real ---------------------------------
 # Pull one function out of the entrypoint.
 fn() { sed -n "/^$1() {/,/^}\$/p" "$ENTRY"; }
-for f in protocol_port port_listening config_listeners load_keys ensure_key render_config rand_hex; do
+for f in protocol_port port_listening config_listeners render_config; do
     [ -n "$(fn "$f")" ] || bad "entrypoint has no $f function"
     eval "$(fn "$f")"
 done
+for f in lantern_load_keys _lantern_ensure_key lantern_ensure_keys lantern_config_sync; do
+    declare -F "$f" >/dev/null || bad "the provisioning library has no $f function"
+done
+rand_hex() { _lantern_rand_hex "$1"; }
 PORT_LANTERN=8446 PORT_LANTERN_SAMIZDAT=8447 PORT_LANTERN_REFLEX=8448 PORT_LANTERN_HYSTERIA2=8449 PORT_LANTERN_ALGENEVA=8450
 all_known=1
 for p in $PROTOCOLS; do protocol_port "$p" >/dev/null || all_known=0; done
 [ "$all_known" = 1 ] && ! protocol_port water >/dev/null 2>&1 \
     && ok "protocol_port knows the five served protocols and refuses others" || bad "protocol_port is wrong"
 [ "$(grep -E '^LANTERN_ALL_PROTOCOLS=' "$ENTRY")" = "LANTERN_ALL_PROTOCOLS=\"$PROTOCOLS\"" ] \
-    && ok "LANTERN_ALL_PROTOCOLS is the five served protocols" || bad "LANTERN_ALL_PROTOCOLS differs from this test's list"
+    && [ "$(grep -E '^LANTERN_ALL_PROTOCOLS=' "$LIB")" = "LANTERN_ALL_PROTOCOLS=\"$PROTOCOLS\"" ] \
+    && ok "LANTERN_ALL_PROTOCOLS is the five served protocols (entrypoint and library)" || bad "LANTERN_ALL_PROTOCOLS differs from this test's list"
 
 # Server keys: minted once, kept, parsed (never sourced).
 KEYS_FILE="$TMP/keys.env"
 unset LANTERN_PASSWORD LANTERN_SS_PSK
-ensure_key LANTERN_PASSWORD rand_hex 24
+_lantern_ensure_key "$KEYS_FILE" LANTERN_PASSWORD _lantern_rand_hex 24
 first="$LANTERN_PASSWORD"
 [[ "$first" =~ ^[0-9a-f]{48}$ ]] && grep -qx "LANTERN_PASSWORD=$first" "$KEYS_FILE" \
-    && ok "a missing key is generated and recorded in keys.env" || bad "ensure_key did not record a key: '$first'"
-ensure_key LANTERN_PASSWORD rand_hex 24
+    && ok "a missing key is generated and recorded in keys.env" || bad "_lantern_ensure_key did not record a key"
+_lantern_ensure_key "$KEYS_FILE" LANTERN_PASSWORD _lantern_rand_hex 24
 [ "$LANTERN_PASSWORD" = "$first" ] && [ "$(grep -c '^LANTERN_PASSWORD=' "$KEYS_FILE")" = 1 ] \
     && ok "an existing key is never rotated" || bad "ensure_key replaced an existing key"
 printf '%s\n' 'LANTERN_SS_PSK=YWJjZGVmZ2hpamtsbW5vcA==' 'EVIL=$(touch '"$TMP"'/pwned)' 'LANTERN_X=`touch '"$TMP"'/pwned`' >> "$KEYS_FILE"
 unset LANTERN_PASSWORD LANTERN_SS_PSK LANTERN_X EVIL
-load_keys
+lantern_load_keys "$TMP"
 [ "${LANTERN_PASSWORD:-}" = "$first" ] && [ "${LANTERN_SS_PSK:-}" = 'YWJjZGVmZ2hpamtsbW5vcA==' ] \
-    && ok "keys.env is read back on the next start" || bad "load_keys did not restore the keys"
+    && ok "keys.env is read back on the next start" || bad "lantern_load_keys did not restore the keys"
 [ ! -e "$TMP/pwned" ] && [ -z "${EVIL:-}" ] && [ -z "${LANTERN_X:-}" ] \
-    && ok "keys.env is parsed, not sourced: a line with shell syntax is ignored" || bad "load_keys executed or accepted a hostile line"
+    && ok "keys.env is parsed, not sourced: a line with shell syntax is ignored" || bad "lantern_load_keys executed or accepted a hostile line"
 
 # Health check: lantern-box is PID 1 and every inbound is bound.
 PROC_DIR="$TMP/proc"; mkdir -p "$PROC_DIR/net" "$PROC_DIR/1"
