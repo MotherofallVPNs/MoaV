@@ -48,9 +48,12 @@ RUN setcap cap_net_admin,cap_net_bind_service=+ep /usr/local/bin/lantern-box
 
 COPY scripts/lantern-entrypoint.sh /entrypoint.sh
 COPY scripts/lib/egress-isolation.sh /egress-isolation.sh
+# The provisioning library: server keys and the user roster (shared with
+# bootstrap and `moav user add`, so the three cannot drift).
+COPY scripts/lib/lantern.sh /lantern.sh
 COPY configs/lantern/server.template.json /usr/local/share/moav/lantern/server.template.json
 # Explicit modes: the checkout may be owner-only (umask 077) and COPY keeps that.
-RUN chmod 755 /entrypoint.sh && chmod 644 /egress-isolation.sh \
+RUN chmod 755 /entrypoint.sh && chmod 644 /egress-isolation.sh /lantern.sh \
     && chmod 755 /usr/local/share/moav /usr/local/share/moav/lantern \
     && chmod 644 /usr/local/share/moav/lantern/server.template.json \
     && mkdir -p /config

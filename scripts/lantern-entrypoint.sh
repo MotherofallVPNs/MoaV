@@ -16,8 +16,11 @@ KEYS_FILE="$CONFIG_DIR/keys.env"
 CONFIG_FILE="$CONFIG_DIR/config.json"
 CERT_FILE="$CONFIG_DIR/cert.pem"
 KEY_FILE="$CONFIG_DIR/key.pem"
-REFLEX_CLIENT_CERT="$CONFIG_DIR/reflex-client.pem"
-REFLEX_CLIENT_KEY="$CONFIG_DIR/reflex-client.key"
+# The provisioning library: the server keys and the user roster, shared with
+# `moav user add` and bootstrap. Baked into the image; beside this script in a
+# checkout.
+LANTERN_LIB="${LANTERN_LIB:-/lantern.sh}"
+[[ -r "$LANTERN_LIB" ]] || LANTERN_LIB="$(dirname "${BASH_SOURCE[0]}")/lib/lantern.sh"
 TEMPLATE="${LANTERN_TEMPLATE:-/usr/local/share/moav/lantern/server.template.json}"
 # What lantern-box runs: a copy on tmpfs it can read as the moav user, with
 # egress isolation applied. lantern-box also keeps crash.log beside its config.
@@ -28,13 +31,14 @@ PROC_DIR="${LANTERN_PROC_DIR:-/proc}"
 ENABLE_LANTERN="${ENABLE_LANTERN:-false}"
 # Every protocol the template can serve, and the ones to serve. Hysteria2X is
 # client-side only: its server is the stock hysteria2 inbound, without obfs.
-# TODO(PR2): WATER. The inbound downloads its WASM transport while the config
+# The client side of each (the samizdat, reflex, hysteria2x, algeneva and
+# shadowsocks outbounds) is in the user bundle: scripts/lib/lantern.sh.
+# TODO: WATER. The inbound downloads its WASM transport while the config
 #   is built (so `check` and every start need the URL), has no client auth of
 #   its own, and MoaV has to pick, pin (hashsum) and host a module for both
 #   sides first. Its schema parses; it is not served until that exists.
-# TODO(PR2): the client-side halves, which belong in the user bundle: the
-#   hysteria2x, samizdat, reflex and algeneva outbounds, the Outline smart
-#   dialer (outbound only) and AmneziaWG (an endpoint, needs keys and a tun).
+# TODO: the client-only protocols: the Outline smart dialer (outbound only)
+#   and AmneziaWG (an endpoint, needs keys and a tun).
 LANTERN_ALL_PROTOCOLS="shadowsocks samizdat reflex hysteria2 algeneva"
 LANTERN_PROTOCOLS="${LANTERN_PROTOCOLS:-$LANTERN_ALL_PROTOCOLS}"
 LANTERN_LOG_LEVEL="${LANTERN_LOG_LEVEL:-warn}"
@@ -45,17 +49,12 @@ PORT_LANTERN_REFLEX="${PORT_LANTERN_REFLEX:-8448}"
 PORT_LANTERN_HYSTERIA2="${PORT_LANTERN_HYSTERIA2:-8449}"
 PORT_LANTERN_ALGENEVA="${PORT_LANTERN_ALGENEVA:-8450}"
 
+# shellcheck source=scripts/lib/lantern.sh
+. "$LANTERN_LIB"
+LANTERN_CONFIG_DIR="$CONFIG_DIR"
+
 # The port a protocol listens on.
-protocol_port() {
-    case "$1" in
-        shadowsocks) echo "$PORT_LANTERN" ;;
-        samizdat)    echo "$PORT_LANTERN_SAMIZDAT" ;;
-        reflex)      echo "$PORT_LANTERN_REFLEX" ;;
-        hysteria2)   echo "$PORT_LANTERN_HYSTERIA2" ;;
-        algeneva)    echo "$PORT_LANTERN_ALGENEVA" ;;
-        *)           return 1 ;;
-    esac
-}
+protocol_port() { lantern_protocol_port "$1"; }
 
 # True when something in this network namespace is bound to <tcp|udp> <port>.
 # Read from /proc: connecting instead would make Samizdat and Reflex forward a
@@ -160,15 +159,11 @@ esac
 
 # The cover site Samizdat, Reflex and Hysteria2 hand probes to. It follows
 # REALITY_TARGET unless set, so one address answers as one site on every port.
-if [[ -z "$LANTERN_MASQUERADE_HOST" ]]; then
-    LANTERN_MASQUERADE_HOST="${REALITY_TARGET:-}"
-    LANTERN_MASQUERADE_HOST="${LANTERN_MASQUERADE_HOST%%:*}"
-    LANTERN_MASQUERADE_HOST="${LANTERN_MASQUERADE_HOST:-dl.google.com}"
-fi
-if ! [[ "$LANTERN_MASQUERADE_HOST" =~ ^[A-Za-z0-9]([A-Za-z0-9.-]*[A-Za-z0-9])?$ ]]; then
+if ! _host="$(lantern_masquerade_host)"; then
     echo "[lantern] ERROR: LANTERN_MASQUERADE_HOST must be a bare host name, got '$LANTERN_MASQUERADE_HOST'"
     exit 1
 fi
+LANTERN_MASQUERADE_HOST="$_host"
 
 # Everything in /config is a secret (keys, credentials, the rendered config).
 umask 077
@@ -183,91 +178,19 @@ fi
 
 # --- Server keys -------------------------------------------------------------
 # Minted once and kept in keys.env; a key that is missing is added, the others
-# are never rotated (clients hold them). The file is parsed, not sourced.
-rand_hex() { head -c "$1" /dev/urandom | od -An -tx1 | tr -d ' \n'; }
-rand_b64() { head -c "$1" /dev/urandom | base64 | tr -d '\n'; }
-
-load_keys() {
-    local line
-    [[ -f "$KEYS_FILE" ]] || return 0
-    while IFS= read -r line || [[ -n "$line" ]]; do
-        if [[ "$line" =~ ^(LANTERN_[A-Z0-9_]+)=([A-Za-z0-9+/=_-]*)$ ]]; then
-            printf -v "${BASH_REMATCH[1]}" '%s' "${BASH_REMATCH[2]}"
-        fi
-    done < "$KEYS_FILE"
-}
-
-# Set $1 from keys.env, or mint it with the command in "${@:2}" and record it.
-ensure_key() {
-    local name="$1" value; shift
-    [[ -n "${!name:-}" ]] && return 0
-    value="$("$@")"
-    [[ -n "$value" ]] || { echo "[lantern] ERROR: could not generate $name"; exit 1; }
-    printf -v "$name" '%s' "$value"
-    printf '%s=%s\n' "$name" "$value" >> "$KEYS_FILE"
-}
-
-# An X25519 key pair for Samizdat, as "<private hex> <public hex>".
-x25519_keypair() {
-    local der="$RUNTIME_DIR/x25519.der" priv pub
-    openssl genpkey -algorithm X25519 -outform DER -out "$der" 2>/dev/null || return 1
-    priv="$(tail -c 32 "$der" | od -An -tx1 | tr -d ' \n')"
-    pub="$(openssl pkey -inform DER -in "$der" -pubout -outform DER 2>/dev/null | tail -c 32 | od -An -tx1 | tr -d ' \n')"
-    rm -f "$der"
-    [[ ${#priv} -eq 64 && ${#pub} -eq 64 ]] || return 1
-    echo "$priv $pub"
-}
-
-# A self-signed P-256 certificate, written only when the pair is missing or
-# unreadable: clients may pin it, so it is never renewed behind their back.
-ensure_cert() { # <cert> <key> <common name>
-    if openssl x509 -in "$1" -noout >/dev/null 2>&1 && [[ -s "$2" ]]; then
-        return 0
-    fi
-    openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:prime256v1 -nodes \
-        -keyout "$2.tmp" -out "$1.tmp" -days 3650 -subj "/CN=$3" >/dev/null 2>&1 \
-        || { echo "[lantern] ERROR: could not generate ${1##*/}"; exit 1; }
-    mv -f "$2.tmp" "$2"
-    mv -f "$1.tmp" "$1"
-}
-
+# are never rotated (clients hold them). Bootstrap and `moav user add` run the
+# same function, so whichever comes first mints them (scripts/lib/lantern.sh).
 rm -rf "$RUNTIME_DIR"
 mkdir -p "$RUNTIME_DIR"
 
-load_keys
 [[ -f "$KEYS_FILE" ]] || echo "[lantern] No server keys yet — generating them in ${KEYS_FILE}..."
-# Shadowsocks-2022 (aes-128): a 16-byte server key and a 16-byte user key.
-ensure_key LANTERN_SS_PSK rand_b64 16
-ensure_key LANTERN_SS_USER_PSK rand_b64 16
-if [[ -z "${LANTERN_SAMIZDAT_PRIVATE_KEY:-}" || -z "${LANTERN_SAMIZDAT_PUBLIC_KEY:-}" ]]; then
-    _pair="$(x25519_keypair)" || { echo "[lantern] ERROR: could not generate the Samizdat key pair"; exit 1; }
-    LANTERN_SAMIZDAT_PRIVATE_KEY="${_pair% *}"
-    LANTERN_SAMIZDAT_PUBLIC_KEY="${_pair#* }"
-    # A fresh pair replaces whatever half was there.
-    if [[ -f "$KEYS_FILE" ]]; then
-        grep -v '^LANTERN_SAMIZDAT_\(PRIVATE\|PUBLIC\)_KEY=' "$KEYS_FILE" > "$KEYS_FILE.tmp" || true
-        mv -f "$KEYS_FILE.tmp" "$KEYS_FILE"
-    fi
-    printf 'LANTERN_SAMIZDAT_PRIVATE_KEY=%s\nLANTERN_SAMIZDAT_PUBLIC_KEY=%s\n' \
-        "$LANTERN_SAMIZDAT_PRIVATE_KEY" "$LANTERN_SAMIZDAT_PUBLIC_KEY" >> "$KEYS_FILE"
-fi
-# The bootstrap credential. Samizdat and Reflex refuse to start with no client
-# at all, so the server always carries this one; nobody holds it until the
-# operator hands it out, and provisioning adds real users beside it.
-ensure_key LANTERN_SAMIZDAT_SHORT_ID rand_hex 8
-ensure_key LANTERN_PASSWORD rand_hex 24
-chmod 600 "$KEYS_FILE"
-
-ensure_cert "$CERT_FILE" "$KEY_FILE" "$LANTERN_MASQUERADE_HOST"
-# Reflex reverses TLS: the client presents this certificate and the server
-# admits it by its SHA-256 fingerprint.
-ensure_cert "$REFLEX_CLIENT_CERT" "$REFLEX_CLIENT_KEY" "$LANTERN_MASQUERADE_HOST"
-LANTERN_REFLEX_TOKEN="$(openssl x509 -in "$REFLEX_CLIENT_CERT" -outform DER 2>/dev/null | sha256sum | cut -d' ' -f1)"
-if ! [[ "$LANTERN_REFLEX_TOKEN" =~ ^[0-9a-f]{64}$ ]] || [[ ! -s "$REFLEX_CLIENT_KEY" ]]; then
-    echo "[lantern] ERROR: could not fingerprint $REFLEX_CLIENT_CERT"
+# This also loads the bootstrap credential. Samizdat and Reflex refuse to start
+# with no client at all, so the server always carries this one; nobody holds
+# it, and provisioning adds the real users beside it.
+if ! lantern_ensure_keys "$CONFIG_DIR" "$LANTERN_MASQUERADE_HOST"; then
+    echo "[lantern] ERROR: could not load or generate the server keys in $CONFIG_DIR"
     exit 1
 fi
-chmod 600 "$CERT_FILE" "$KEY_FILE" "$REFLEX_CLIENT_CERT" "$REFLEX_CLIENT_KEY"
 
 # --- Author the server config ------------------------------------------------
 # Fill the template's ${NAME} placeholders from the environment, keep the
@@ -299,7 +222,19 @@ if ! render_config "$TEMPLATE" "$enabled_protocols" > "$CONFIG_FILE.tmp"; then
     exit 1
 fi
 mv -f "$CONFIG_FILE.tmp" "$CONFIG_FILE"
-chmod 600 "$CONFIG_FILE"
+
+# --- Users ---------------------------------------------------------------------
+# The template carries the bootstrap credential only. The roster (users.json,
+# kept by provisioning) is rendered into every inbound here, on each start:
+# lantern-box has no reload, so a user is served from the next restart on.
+[[ -f "$CONFIG_DIR/users.json" ]] || echo '{}' > "$CONFIG_DIR/users.json"
+if ! lantern_config_sync "$CONFIG_FILE" "$CONFIG_DIR"; then
+    echo "[lantern] ERROR: could not render the users into the server config"
+    exit 1
+fi
+# Root and the admin group (the dashboard provisions users too), nobody else.
+lantern_secure_files "$CONFIG_DIR"
+user_count="$(lantern_list_users "$CONFIG_DIR" | wc -l | tr -d ' ')"
 
 # --- Runtime copy ------------------------------------------------------------
 # lantern-box runs as the moav user and cannot read the root-owned /config, so
@@ -349,7 +284,8 @@ while read -r _net _port; do
     _tag="$(jq -r --argjson port "$_port" '[.inbounds[] | select(.listen_port == $port) | .type] | first' "$RUNTIME_CONFIG")"
     echo "  - $_tag on $_port/$_net"
 done < <(config_listeners "$RUNTIME_CONFIG")
-echo "[lantern] Keys and the bootstrap credential are in ./configs/lantern (never logged)"
+echo "[lantern] Users provisioned: $user_count"
+echo "[lantern] Keys and credentials are in ./configs/lantern (never logged)"
 
 # lantern-box downloads GeoIP databases from lanterngeo.lantern.io on start, to
 # tag its metrics by client country. Nothing here uses them and a self-hosted
