@@ -113,6 +113,24 @@ scripts/update-checksums.sh --verify   # re-download everything and compare with
 scripts/update-checksums.sh --check --env .env   # which versions in a server's .env have no pin
 ```
 
+### Lantern (lantern-box)
+
+`Dockerfile.lantern` downloads `lantern-box_<version>_linux_<arch>.tar.gz` from
+the [getlantern/lantern-box](https://github.com/getlantern/lantern-box/releases)
+release for `LANTERN_VERSION` and checks it against
+`dockerfiles/checksums/lantern-box.sha256`, the same way as sing-box. The pin
+file carries `linux_amd64` and `linux_arm64` for the image, and `darwin_amd64`
+and `darwin_arm64` for `tests/lantern-infra-test.sh`, which runs the real binary
+on a developer's machine.
+
+To refresh it: change `LANTERN_VERSION` in `.env.example`, `docker-compose.yml`
+and `Dockerfile.lantern`, run `scripts/update-checksums.sh`, and compare the new
+lines with the release's own `lantern-box_<version>_checksums.txt`. Then run
+`bash tests/lantern-infra-test.sh`: it renders MoaV's server config and has the
+new binary check it, which is what catches a release that renamed or dropped an
+inbound option. Upstream tags a release on almost every merge, so expect a bump
+in most of Renovate's weekly runs.
+
 ## Adding a download
 
 Add a line to the `manifest` in `scripts/update-checksums.sh` (`file` or `git`,
@@ -133,12 +151,6 @@ append `<sha256>  <version>/<asset>`. The `actual=` field of the
   release inline.
 - **Snowflake** takes its binary from the upstream image
   `thetorproject/snowflake-proxy:v<version>`, which is pulled by tag.
-- **Lantern's lantern-box** comes with the upstream image
-  `getlantern/lantern-server-manager`, which `Dockerfile.lantern` pins by
-  digest (`LANTERN_IMAGE`). The manager binary itself is covered here: the
-  release tarball for `LANTERN_VERSION` is checked against `lantern.sha256` and
-  installed over the image's copy. `moav doctor lantern` reports a running image
-  built from another digest. Move the digest and the version together.
 - Package managers (`apt`, `apk`, `pip`, Go modules) and base images by tag.
   Snowflake, the base images and the pip installs are tracked on the MoaV v2
   board as one follow-up.

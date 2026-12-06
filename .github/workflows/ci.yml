@@ -76,7 +76,7 @@ jobs:
         run: bash tests/singbox-check-test.sh
       - name: egress isolation (private/infra ranges blocked by default)
         run: bash tests/egress-isolation-test.sh
-      - name: lantern sidecar (pinned image + checksum, loopback API, doctor)
+      - name: lantern native bearer (pinned lantern-box, real-binary config check, no API port, doctor)
         run: bash tests/lantern-infra-test.sh
       - name: moav restart applies .env changes (recreate on change)
         run: bash tests/restart-recreate-test.sh
