@@ -512,6 +512,7 @@ select_profiles() {
         [[ "$enable_conduit"    == "true" ]] && SELECTED_PROFILES+=("conduit")
         [[ "$enable_snowflake"  == "true" ]] && SELECTED_PROFILES+=("snowflake")
         [[ "$enable_gooserelay" == "true" ]] && SELECTED_PROFILES+=("gooserelay")
+        [[ "$(get_env_val "ENABLE_LANTERN" "$env_file" "false")" == "true" ]] && SELECTED_PROFILES+=("lantern")
 
         # Check if monitoring should be included
         local enable_monitoring=$(get_env_val "ENABLE_MONITORING" "$env_file" "")
@@ -668,6 +669,7 @@ profile_enabled() {
         conduit)     [[ "$(get_env_val "ENABLE_CONDUIT"     "$env_file" "true")"  == "true" ]] && echo true || echo false ;;
         snowflake)   [[ "$(get_env_val "ENABLE_SNOWFLAKE"   "$env_file" "true")"  == "true" ]] && echo true || echo false ;;
         gooserelay)  [[ "$(get_env_val "ENABLE_GOOSERELAY"  "$env_file" "false")" == "true" ]] && echo true || echo false ;;
+        lantern)     [[ "$(get_env_val "ENABLE_LANTERN"     "$env_file" "false")" == "true" ]] && echo true || echo false ;;
         monitoring)
             # Opt-in via interactive prompt; explicit false drops, anything else passes.
             local _m=$(get_env_val "ENABLE_MONITORING" "$env_file" "")
@@ -681,7 +683,7 @@ derive_enabled_profiles() {
     local env_file="${1:-$SCRIPT_DIR/.env}"
     local out=()
     local p
-    for p in proxy xhttp wireguard amneziawg dnstunnel trusttunnel telegram admin conduit snowflake gooserelay; do
+    for p in proxy xhttp wireguard amneziawg dnstunnel trusttunnel telegram admin conduit snowflake gooserelay lantern; do
         [[ "$(profile_enabled "$p" "$env_file")" == "true" ]] && out+=("$p")
     done
     echo "${out[*]}"
@@ -808,6 +810,7 @@ confirm_disabled_profile() {
         conduit)     enable_var="ENABLE_CONDUIT" ;;
         snowflake)   enable_var="ENABLE_SNOWFLAKE" ;;
         gooserelay)  enable_var="ENABLE_GOOSERELAY" ;;
+        lantern)     enable_var="ENABLE_LANTERN" ;;
         monitoring)  enable_var="ENABLE_MONITORING" ;;
         proxy)       multi_flag_hint="ENABLE_REALITY, ENABLE_TROJAN, ENABLE_ANYTLS, ENABLE_HYSTERIA2, ENABLE_SS" ;;
         dnstunnel)   multi_flag_hint="ENABLE_DNSTT, ENABLE_MASTERDNS, ENABLE_XDNS" ;;

@@ -307,6 +307,15 @@ do_uninstall() {
             echo "  - configs/gooserelay/*"
         fi
 
+        # Remove the Lantern manager's files (secrets, peer list, API certificate)
+        if [[ -f "$SCRIPT_DIR/configs/lantern/server.json" ]] || [[ -f "$SCRIPT_DIR/configs/lantern/cert.pem" ]]; then
+            local _lantern_file
+            for _lantern_file in server.json sing-box-config.json cert.pem key.pem crash.log; do
+                _wrm -f "$SCRIPT_DIR/configs/lantern/$_lantern_file"
+            done
+            echo "  - configs/lantern/*"
+        fi
+
         # Remove generated Xray files
         if [[ -f "$SCRIPT_DIR/configs/xray/config.json" ]]; then
             _wrm -f "$SCRIPT_DIR/configs/xray/config.json"

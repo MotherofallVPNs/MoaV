@@ -324,6 +324,7 @@ check_component_versions() {
         "DNSTT_VERSION"
         "MASTERDNS_VERSION"
         "GOOSERELAY_VERSION"
+        "LANTERN_VERSION"
         "AMNEZIAWG_GO_VERSION"
         "AWGTOOLS_VERSION"
         "PROMETHEUS_VERSION"
@@ -365,6 +366,7 @@ check_component_versions() {
                 DNSTT_VERSION) services_to_rebuild+=("dnstt") ;;
                 MASTERDNS_VERSION) services_to_rebuild+=("masterdns") ;;
                 GOOSERELAY_VERSION) services_to_rebuild+=("gooserelay") ;;
+                LANTERN_VERSION) services_to_rebuild+=("lantern") ;;
                 AMNEZIAWG_GO_VERSION|AWGTOOLS_VERSION)
                     if [[ ! " ${services_to_rebuild[*]} " =~ " amneziawg " ]]; then
                         services_to_rebuild+=("amneziawg")
@@ -488,7 +490,7 @@ check_source_rebuilds() {
     # were bind-mounted, which is true of the grafana entrypoint and of nothing
     # in exporters/. Grafana, prometheus and the bootstrap image stay out: those
     # are upstream images or bind-mounted config.
-    local valid=" dns-router dnstt slipstream gooserelay masterdns sing-box xray telemt trusttunnel wireguard amneziawg wstunnel snowflake psiphon-conduit client admin snowflake-exporter singbox-exporter telemt-exporter xray-exporter wireguard-exporter amneziawg-exporter mahsanet-exporter "
+    local valid=" dns-router dnstt slipstream gooserelay lantern masterdns sing-box xray telemt trusttunnel wireguard amneziawg wstunnel snowflake psiphon-conduit client admin snowflake-exporter singbox-exporter telemt-exporter xray-exporter wireguard-exporter amneziawg-exporter mahsanet-exporter "
 
     local queued="" f svc
     while IFS= read -r f; do
@@ -505,7 +507,7 @@ check_source_rebuilds() {
             scripts/client-*.sh)            svc="client" ;;
             scripts/snowflake-shaper.sh)    svc="snowflake" ;;         # COPY'd, not an entrypoint
             # COPY'd into every image that enforces egress isolation.
-            scripts/lib/egress-isolation.sh) svc="sing-box xray wireguard amneziawg trusttunnel" ;;
+            scripts/lib/egress-isolation.sh) svc="sing-box xray wireguard amneziawg trusttunnel lantern" ;;
             scripts/lib/egress-trusttunnel.sh) svc="trusttunnel" ;;
             scripts/*-entrypoint.sh)        svc="${f#scripts/}"; svc="${svc%-entrypoint.sh}" ;;
             dockerfiles/Dockerfile.*)       svc="${f#dockerfiles/Dockerfile.}" ;;

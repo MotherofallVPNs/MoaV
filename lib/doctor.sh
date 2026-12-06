@@ -713,6 +713,7 @@ doctor_check_services() {
         ["ENABLE_DNSTT"]="dnstt"
         ["ENABLE_SLIPSTREAM"]="slipstream"
         ["ENABLE_TRUSTTUNNEL"]="trusttunnel"
+        ["ENABLE_LANTERN"]="lantern"
         ["ENABLE_CONDUIT"]="psiphon-conduit"
         ["ENABLE_SNOWFLAKE"]="snowflake"
     )
@@ -726,8 +727,10 @@ doctor_check_services() {
 
     for enable_var in "${!service_map[@]}"; do
         local svc="${service_map[$enable_var]}"
-        local enabled
-        enabled=$(get_env_val "$enable_var" "$env_file" "true")
+        local enabled default="true"
+        # Opt-in services are off unless .env says otherwise.
+        [[ "$enable_var" == "ENABLE_LANTERN" ]] && default="false"
+        enabled=$(get_env_val "$enable_var" "$env_file" "$default")
 
         if [[ "$enabled" == "true" ]]; then
             if [[ " $blocked " == *" $svc "* ]] && ! echo "$running_services" | grep -qw "$svc"; then
@@ -1282,6 +1285,117 @@ doctor_check_checksums() {
     return "$rc"
 }
 
+# The Lantern sidecar (opt-in; quiet when ENABLE_LANTERN is not true).
+# FAIL: the upstream image is not pinned by digest, the image was held back by a
+# checksum mismatch, the container is down, crash-looping or unhealthy, it runs
+# an image built from another upstream digest, or the admin API is published
+# beyond the host's loopback. WARN: LANTERN_VERSION has no pinned checksum, the
+# image was built for another version, or the health check is still starting.
+doctor_check_lantern() {
+    local env_file="$SCRIPT_DIR/.env" rc=0
+    if [[ "$(get_env_val "ENABLE_LANTERN" "$env_file" "false")" != "true" ]]; then
+        echo -e "    ${DIM}○${NC} Lantern disabled (ENABLE_LANTERN=false) — skipping"
+        return 0
+    fi
+
+    # --- what the checkout pins ------------------------------------------------
+    local dockerfile="$SCRIPT_DIR/dockerfiles/Dockerfile.lantern"
+    local pinned_image="" default_version="" want_version=""
+    if [[ -f "$dockerfile" ]]; then
+        pinned_image=$(awk '/^ARG LANTERN_IMAGE=/ { sub(/^ARG LANTERN_IMAGE=/, ""); print; exit }' "$dockerfile")
+        default_version=$(awk '/^ARG LANTERN_VERSION=/ { sub(/^ARG LANTERN_VERSION=/, ""); print; exit }' "$dockerfile")
+    fi
+    if [[ "$pinned_image" =~ @(sha256:[0-9a-f]{64})$ ]]; then
+        echo -e "    ${GREEN}✓${NC} Upstream image pinned by digest (${BASH_REMATCH[1]:0:19}…)"
+    else
+        echo -e "    ${RED}✗${NC} Upstream image is not pinned by digest in dockerfiles/Dockerfile.lantern"
+        echo -e "      ${DIM}LANTERN_IMAGE must end in @sha256:<digest>. Restore it: moav update${NC}"
+        rc=1
+    fi
+
+    # --- checksum of the manager binary ----------------------------------------
+    want_version=$(get_env_val "LANTERN_VERSION" "$env_file" "$default_version")
+    want_version="${want_version#v}"
+    if build_blocked_list | grep -qxF "lantern"; then
+        echo -e "    ${RED}✗${NC} Image held back: the lantern-server-manager download did not match its pinned checksum"
+        echo -e "      ${DIM}Details: moav doctor checksums${NC}"
+        rc=1
+    elif checksum_unpinned_versions | grep -q '^lantern '; then
+        echo -e "    ${YELLOW}○${NC} LANTERN_VERSION=${want_version} has no pinned checksum (it builds, unverified)"
+        echo -e "      ${DIM}Use the .env.example version to verify it ('moav update' offers it).${NC}"
+        [[ $rc -eq 0 ]] && rc=2
+    else
+        echo -e "    ${GREEN}✓${NC} lantern-server-manager ${want_version} has a pinned checksum"
+    fi
+
+    # --- the running container -------------------------------------------------
+    local info state health built_from built_version
+    info=$(docker inspect moav-lantern --format \
+        '{{.State.Status}}|{{if .State.Health}}{{.State.Health.Status}}{{else}}none{{end}}|{{index .Config.Labels "sh.moav.lantern.upstream-image"}}|{{index .Config.Labels "sh.moav.lantern.version"}}' \
+        2>/dev/null || true)
+    if [[ -z "$info" ]]; then
+        echo -e "    ${RED}✗${NC} lantern — enabled but not running (no moav-lantern container)"
+        echo -e "      ${DIM}Start with: moav start lantern${NC}"
+        return 1
+    fi
+    IFS='|' read -r state health built_from built_version <<< "$info"
+
+    case "$state" in
+        running)
+            case "$health" in
+                healthy)  echo -e "    ${GREEN}✓${NC} lantern — running, healthy (manager API answers, lantern-box is up)" ;;
+                starting) echo -e "    ${YELLOW}○${NC} lantern — running, health check still starting"
+                          [[ $rc -eq 0 ]] && rc=2 ;;
+                none)     echo -e "    ${YELLOW}○${NC} lantern — running, but the container has no health check"
+                          echo -e "      ${DIM}Recreate it: moav apply lantern${NC}"
+                          [[ $rc -eq 0 ]] && rc=2 ;;
+                *)        echo -e "    ${RED}✗${NC} lantern — running but unhealthy (manager API or lantern-box is down)"
+                          echo -e "      ${DIM}Check logs: moav logs lantern${NC}"
+                          rc=1 ;;
+            esac ;;
+        restarting)
+            echo -e "    ${RED}✗${NC} lantern — enabled but crash-looping (restarting)"
+            echo -e "      ${DIM}Check logs: moav logs lantern${NC}"
+            rc=1 ;;
+        *)
+            echo -e "    ${RED}✗${NC} lantern — enabled but not running (container is ${state})"
+            echo -e "      ${DIM}Start with: moav start lantern${NC}"
+            rc=1 ;;
+    esac
+
+    # --- is it the image this checkout pins? -----------------------------------
+    if [[ -n "$pinned_image" && "$built_from" == "$pinned_image" ]]; then
+        echo -e "    ${GREEN}✓${NC} Running image was built from the pinned upstream digest"
+    else
+        echo -e "    ${RED}✗${NC} Running image was not built from the upstream digest this checkout pins"
+        echo -e "      ${DIM}Rebuild and recreate it: moav apply lantern${NC}"
+        rc=1
+    fi
+    if [[ -n "$want_version" && "${built_version#v}" != "$want_version" ]]; then
+        echo -e "    ${YELLOW}○${NC} Running image carries lantern-server-manager ${built_version:-unknown}, .env asks for ${want_version}"
+        echo -e "      ${DIM}Rebuild and recreate it: moav apply lantern${NC}"
+        [[ $rc -eq 0 ]] && rc=2
+    fi
+
+    # --- the admin API must stay on loopback -----------------------------------
+    if [[ "$state" == "running" ]]; then
+        local binds exposed
+        binds=$(docker port moav-lantern 9445/tcp 2>/dev/null || true)
+        exposed=$(grep -vE '^(127\.0\.0\.1|\[::1\]):' <<< "$binds" | grep -v '^$' || true)
+        if [[ -n "$exposed" ]]; then
+            echo -e "    ${RED}✗${NC} Manager API is published beyond loopback; anyone who reaches it can try the admin API"
+            echo -e "      ${DIM}Keep the bind 127.0.0.1 in docker-compose.yml, then: moav restart lantern${NC}"
+            rc=1
+        elif [[ -n "$binds" ]]; then
+            echo -e "    ${GREEN}✓${NC} Manager API is published on the host's loopback only"
+        else
+            echo -e "    ${YELLOW}○${NC} Manager API is not published; MoaV's host scripts cannot reach it"
+            [[ $rc -eq 0 ]] && rc=2
+        fi
+    fi
+    return "$rc"
+}
+
 # Registry of diagnostic checks: "<name>:<description>" -> doctor_check_<name>.
 # Lives with cmd_doctor (it was briefly carried along by the nettune extraction).
 DOCTOR_CHECKS=(
@@ -1292,6 +1406,7 @@ DOCTOR_CHECKS=(
     "dns:Check DNS records for enabled protocols"
     "services:Check running services vs enabled config"
     "checksums:Check images held back by a checksum mismatch, and unpinned versions"
+    "lantern:Check the Lantern sidecar: container health, pinned image digest, checksum, loopback-only API"
     "config:Check config files and keys from bootstrap"
     "perms:Check the checkout and built images are readable by non-root containers (--fix repairs)"
     "ports:Check required ports are available"
