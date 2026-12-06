@@ -635,6 +635,7 @@
                 <li><a href="#en" onclick="scrollToSection('xdns-en')">8c. XDNS <span class="toc-badge badge-fallback">mKCP DNS</span></a></li>
                 <li style="{{MASTERDNS_DISPLAY}}"><a href="#en" onclick="scrollToSection('masterdns-en')">8d. MasterDNS <span class="toc-badge badge-fallback">DNS · MahsaNG</span></a></li>
                 <li style="{{GOOSERELAY_DISPLAY}}"><a href="#en" onclick="scrollToSection('gooserelay-en')">8e. GooseRelay <span class="toc-badge badge-standalone">via Google</span></a></li>
+                <li style="{{LANTERN_DISPLAY}}"><a href="#en" onclick="scrollToSection('lantern-en')">8f. Lantern <span class="toc-badge badge-standalone">lantern-box</span></a></li>
                 <li style="{{TELEMT_DISPLAY}}"><a href="#en" onclick="scrollToSection('telemt-en')">9. Telegram MTProxy <span class="toc-badge badge-secondary">Telegram</span></a></li>
                 <li><a href="#en" onclick="scrollToSection('tor-en')">10. Tor <span class="toc-badge badge-standalone">Standalone</span></a></li>
                 <li><a href="#en" onclick="scrollToSection('psiphon-en')">11. Psiphon <span class="toc-badge badge-standalone">Standalone</span></a></li>
@@ -1289,6 +1290,35 @@
             </div>
         </div>
 
+        <!-- Lantern (lantern-box: five protocols, automatic failover) -->
+        <div class="protocol-section" id="lantern-en" style="{{LANTERN_DISPLAY}}">
+            <div class="protocol-header">
+                <div class="protocol-title">
+                    <h2>8f. Lantern</h2>
+                    <span class="protocol-badge badge-standalone">lantern-box client · experimental</span>
+                </div>
+                <span class="protocol-port">5 protocols</span>
+            </div>
+            <div class="protocol-content">
+                <p class="protocol-desc">One config with five protocols: Shadowsocks, Samizdat, Reflex, Hysteria2 and ALGeneva, all served by this server's lantern-box. The client tests them and uses whichever one works, and moves to another by itself when one gets blocked. <strong>It only works in a lantern-box client.</strong> sing-box, Hiddify, v2rayNG and other apps cannot load this file, because Samizdat, Reflex and ALGeneva exist only in lantern-box.</p>
+
+                <div class="extra-section">
+                    <h4>How to connect</h4>
+                    <ol>
+                        <li>Download lantern-box for Linux or macOS from the <a href="https://github.com/getlantern/lantern-box/releases" target="_blank">lantern-box releases page</a></li>
+                        <li>Put <code>lantern.json</code> next to it and run <code>lantern-box run --config lantern.json</code></li>
+                        <li>Set your browser or system proxy to SOCKS5 or HTTP at <code>127.0.0.1:1080</code></li>
+                    </ol>
+                </div>
+
+                <div class="config-box">
+                    <h4>Lantern Config (also in <code>lantern.json</code>)</h4>
+                    <div class="config-value multiline" onclick="copyConfig(this)" style="font-size: 11px; max-height: 260px; overflow-y: auto; white-space: pre-wrap;">{{CONFIG_LANTERN}}</div>
+                </div>
+                <p style="color: var(--text-muted); font-size: 12px; margin-top: 12px;">To stay on one protocol, change <code>"default": "auto"</code> in the <code>select</code> outbound to that protocol's name, for example <code>samizdat</code>. If your bundle also has <code>lantern-ipv6.json</code>, it is the same config over the server's IPv6 address. There is no QR code: the config holds a certificate and a private key, which is too much to scan, and lantern-box takes a file. This file is your personal access, so keep it private.</p>
+            </div>
+        </div>
+
         <!-- Telegram MTProxy -->
         <div class="protocol-section" id="telemt-en" style="{{TELEMT_DISPLAY}}">
             <div class="protocol-header">
@@ -1597,6 +1627,7 @@
                 <li><a href="#fa" onclick="scrollToSection('xdns-fa')">۸پ. XDNS <span class="toc-badge badge-fallback">DNS با mKCP</span></a></li>
                 <li style="{{MASTERDNS_DISPLAY}}"><a href="#fa" onclick="scrollToSection('masterdns-fa')">۸ت. MasterDNS <span class="toc-badge badge-fallback">DNS Tunnel</span></a></li>
                 <li style="{{GOOSERELAY_DISPLAY}}"><a href="#fa" onclick="scrollToSection('gooserelay-fa')">۸ث. GooseRelay <span class="toc-badge badge-standalone">از طریق گوگل</span></a></li>
+                <li style="{{LANTERN_DISPLAY}}"><a href="#fa" onclick="scrollToSection('lantern-fa')">۸ج. Lantern <span class="toc-badge badge-standalone">lantern-box</span></a></li>
                 <li style="{{TELEMT_DISPLAY}}"><a href="#fa" onclick="scrollToSection('telemt-fa')">۹. Telegram MTProxy <span class="toc-badge badge-secondary">فقط تلگرام</span></a></li>
                 <li><a href="#fa" onclick="scrollToSection('tor-fa')">۱۰. Tor <span class="toc-badge badge-standalone">مستقل</span></a></li>
                 <li><a href="#fa" onclick="scrollToSection('psiphon-fa')">۱۱. Psiphon <span class="toc-badge badge-standalone">مستقل</span></a></li>
@@ -2245,6 +2276,35 @@
                     <div class="config-value multiline" onclick="copyConfig(this)" style="font-size: 11px; max-height: 260px; overflow-y: auto; white-space: pre-wrap;">{{CONFIG_GOOSERELAY}}</div>
                 </div>
                 <p style="color: var(--text-muted); font-size: 12px; margin-top: 12px;">نیاز به ساختن یک Google Apps Script کوچک داره (مراحلش توی کانفیگ بالاست). کلید تونل بین همه کاربران این سرور مشترکه — خصوصی نگهش دارید.</p>
+            </div>
+        </div>
+
+        <!-- Lantern (lantern-box: پنج پروتکل با جابه‌جایی خودکار) -->
+        <div class="protocol-section" id="lantern-fa" style="{{LANTERN_DISPLAY}}">
+            <div class="protocol-header">
+                <div class="protocol-title">
+                    <h2>۸ج. Lantern</h2>
+                    <span class="protocol-badge badge-standalone">کلاینت lantern-box · آزمایشی</span>
+                </div>
+                <span class="protocol-port">۵ پروتکل</span>
+            </div>
+            <div class="protocol-content">
+                <p class="protocol-desc">یک کانفیگ با پنج پروتکل: Shadowsocks، Samizdat، Reflex، Hysteria2 و ALGeneva که همه روی lantern-box همین سرور بالا هستن. کلاینت خودش همه رو تست می‌کنه و با هر کدوم که جواب بده وصل می‌شه. اگه یکی فیلتر شد، خودش می‌ره سراغ بعدی. <strong>فقط با کلاینت lantern-box کار می‌کنه.</strong> sing-box، Hiddify، v2rayNG و اپ‌های دیگه این فایل رو باز نمی‌کنن، چون Samizdat و Reflex و ALGeneva فقط توی lantern-box هستن.</p>
+
+                <div class="extra-section">
+                    <h4>نحوه اتصال</h4>
+                    <ol>
+                        <li>lantern-box رو برای لینوکس یا مک از <a href="https://github.com/getlantern/lantern-box/releases" target="_blank">صفحهٔ دانلود lantern-box</a> بگیرید</li>
+                        <li>فایل <code>lantern.json</code> رو کنارش بذارید و این دستور رو اجرا کنید: <code dir="ltr">lantern-box run --config lantern.json</code></li>
+                        <li>پروکسی مرورگر یا سیستم رو از نوع SOCKS5 یا HTTP روی <code dir="ltr">127.0.0.1:1080</code> بذارید</li>
+                    </ol>
+                </div>
+
+                <div class="config-box">
+                    <h4>کانفیگ Lantern (در فایل <code>lantern.json</code> هم هست)</h4>
+                    <div class="config-value multiline" onclick="copyConfig(this)" style="font-size: 11px; max-height: 260px; overflow-y: auto; white-space: pre-wrap;">{{CONFIG_LANTERN}}</div>
+                </div>
+                <p style="color: var(--text-muted); font-size: 12px; margin-top: 12px;">برای موندن روی یک پروتکل، توی بخش <code>select</code> مقدار <code dir="ltr">"default": "auto"</code> رو به اسم همون پروتکل عوض کنید، مثلاً <code>samizdat</code>. اگه توی بسته‌تون فایل <code>lantern-ipv6.json</code> هم هست، همین کانفیگه با آدرس IPv6 سرور. کد QR نداره: توی این فایل یک گواهی و یک کلید خصوصی هست که برای اسکن زیادی بزرگه، lantern-box هم فایل می‌گیره. این فایل دسترسی شخصی خودتونه، به کسی ندیدش.</p>
             </div>
         </div>
 
