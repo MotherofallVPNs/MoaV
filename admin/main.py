@@ -208,6 +208,7 @@ SERVICE_CONTAINERS = {
     "conduit":     "moav-conduit",
     "snowflake":   "moav-snowflake",
     "gooserelay":  "moav-gooserelay",
+    "lantern":     "moav-lantern",
     "grafana":     "moav-grafana",
 }
 
@@ -497,6 +498,7 @@ def get_services_status():
         {"name": "conduit",     "ports": "dynamic",       "profile": "conduit"},
         {"name": "snowflake",   "ports": "dynamic",       "profile": "snowflake"},
         {"name": "gooserelay",  "ports": "8444",          "profile": "gooserelay"},
+        {"name": "lantern",     "ports": "8446-8450",     "profile": "lantern"},
         {"name": "grafana",     "ports": "9444",          "profile": "monitoring"},
     ]
     # One docker-proxy call lists every running container; cross-reference each
@@ -725,6 +727,9 @@ def list_users():
         has_slipstream = (user_dir / "slipstream-cert.pem").exists()
         has_masterdns = (user_dir / "masterdns-client_config.toml").exists()
         has_gooserelay = (user_dir / "gooserelay-client_config.json").exists()
+        # One file for all five Lantern protocols (the lantern-box client config
+        # with a urltest over them), written only for a user on the roster.
+        has_lantern = (user_dir / "lantern.json").exists()
 
         # Check if zip already exists
         zip_exists = (bundle_path / f"{username}.zip").exists()
@@ -748,6 +753,7 @@ def list_users():
             "has_slipstream": has_slipstream,
             "has_masterdns": has_masterdns,
             "has_gooserelay": has_gooserelay,
+            "has_lantern": has_lantern,
             "is_donated": username in donated_users,
             "zip_exists": zip_exists,
             "created_at": created_at,

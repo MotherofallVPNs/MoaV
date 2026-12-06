@@ -54,6 +54,39 @@ check(f"dashboard renders (200, got {r.status_code})", r.status_code == 200)
 check("dashboard is HTML", "text/html" in r.headers.get("content-type", ""))
 check("dashboard body is the rendered template", "<!DOCTYPE html>" in r.text)
 
+# Lantern in the user list: the tag follows the user's own bundle (lantern.json
+# is written only for a user on the Lantern roster), like every other bearer.
+import tempfile
+from pathlib import Path
+
+with tempfile.TemporaryDirectory() as tmp:
+    bundles = Path(tmp)
+    (bundles / "alice").mkdir()
+    (bundles / "alice" / "lantern.json").write_text("{}")
+    (bundles / "alice" / "reality.txt").write_text("x")
+    (bundles / "bob").mkdir()
+    (bundles / "bob" / "reality.txt").write_text("x")
+    saved, main.BUNDLE_PATHS = main.BUNDLE_PATHS, [bundles]
+    try:
+        users = {u["username"]: u for u in main.list_users()}
+        check("a user with lantern.json in the bundle is listed as a Lantern user",
+              users.get("alice", {}).get("has_lantern") is True)
+        check("a user without it is not",
+              users.get("bob", {}).get("has_lantern") is False)
+        r = client.get("/", auth=AUTH)
+        check("the user table tags the Lantern user", r.status_code == 200
+              and r.text.count('>Lantern</span>') == 1)
+        check("the users summary counts Lantern users",
+              '<span class="stat-val green">1</span> Lantern' in r.text)
+    finally:
+        main.BUNDLE_PATHS = saved
+
+r = client.get("/", auth=AUTH)
+check("no Lantern user, no Lantern count in the summary", "</span> Lantern</span>" not in r.text)
+names = [s["name"] for s in main.get_services_status()]
+check("the Lantern bearer has a service card", "lantern" in names
+      and main.SERVICE_CONTAINERS.get("lantern") == "moav-lantern")
+
 r = client.get("/api/stats", auth=AUTH)
 check("/api/stats answers 200 JSON", r.status_code == 200 and isinstance(r.json(), dict))
 
