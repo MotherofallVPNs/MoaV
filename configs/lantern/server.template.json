@@ -1,0 +1,118 @@
+{
+  "log": {
+    "level": "${LANTERN_LOG_LEVEL}",
+    "timestamp": true
+  },
+  "inbounds": [
+    {
+      "type": "shadowsocks",
+      "tag": "shadowsocks-in",
+      "listen": "::",
+      "listen_port": "${PORT_LANTERN}",
+      "method": "2022-blake3-aes-128-gcm",
+      "password": "${LANTERN_SS_PSK}",
+      "users": [
+        {
+          "name": "bootstrap",
+          "password": "${LANTERN_SS_USER_PSK}"
+        }
+      ]
+    },
+    {
+      "type": "samizdat",
+      "tag": "samizdat-in",
+      "listen": "::",
+      "listen_port": "${PORT_LANTERN_SAMIZDAT}",
+      "private_key": "${LANTERN_SAMIZDAT_PRIVATE_KEY}",
+      "short_ids": [
+        "${LANTERN_SAMIZDAT_SHORT_ID}"
+      ],
+      "cert_path": "${LANTERN_CERT_FILE}",
+      "key_path": "${LANTERN_KEY_FILE}",
+      "masquerade_domain": "${LANTERN_MASQUERADE_HOST}"
+    },
+    {
+      "type": "reflex",
+      "tag": "reflex-in",
+      "listen": "::",
+      "listen_port": "${PORT_LANTERN_REFLEX}",
+      "auth_tokens": [
+        "${LANTERN_REFLEX_TOKEN}"
+      ],
+      "server_name": "${LANTERN_MASQUERADE_HOST}",
+      "silence_timeout": "2s",
+      "masquerade_upstream": "${LANTERN_MASQUERADE_HOST}:443"
+    },
+    {
+      "type": "hysteria2",
+      "tag": "hysteria2-in",
+      "listen": "::",
+      "listen_port": "${PORT_LANTERN_HYSTERIA2}",
+      "users": [
+        {
+          "name": "bootstrap",
+          "password": "${LANTERN_PASSWORD}"
+        }
+      ],
+      "masquerade": "https://${LANTERN_MASQUERADE_HOST}",
+      "tls": {
+        "enabled": true,
+        "alpn": [
+          "h3"
+        ],
+        "certificate_path": "${LANTERN_CERT_FILE}",
+        "key_path": "${LANTERN_KEY_FILE}"
+      }
+    },
+    {
+      "type": "algeneva",
+      "tag": "algeneva-in",
+      "listen": "::",
+      "listen_port": "${PORT_LANTERN_ALGENEVA}",
+      "users": [
+        {
+          "username": "bootstrap",
+          "password": "${LANTERN_PASSWORD}"
+        }
+      ]
+    }
+  ],
+  "outbounds": [
+    {
+      "type": "direct",
+      "tag": "direct"
+    }
+  ],
+  "route": {
+    "rules": [
+      {
+        "action": "sniff"
+      },
+      {
+        "action": "hijack-dns",
+        "protocol": "dns"
+      }
+    ],
+    "final": "direct",
+    "default_domain_resolver": "local-dns"
+  },
+  "dns": {
+    "servers": [
+      {
+        "tag": "local-dns",
+        "type": "local"
+      },
+      {
+        "tag": "google-dns",
+        "type": "udp",
+        "server": "8.8.8.8"
+      },
+      {
+        "tag": "cloudflare-dns",
+        "type": "udp",
+        "server": "1.1.1.1"
+      }
+    ],
+    "final": "google-dns"
+  }
+}

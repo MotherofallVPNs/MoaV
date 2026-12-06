@@ -1,4 +1,0 @@
-# lantern release assets: <sha256>  <version>/<asset>
-# Checked by dockerfiles/fetch-verified.sh; see docs/devdocs/CHECKSUMS.md
-8ef6159f9ee0aa044fa7b225e6ff52416409cc6777babc6edea88afc880774f1  0.0.28/lantern-server-manager_0.0.28_linux_amd64.tar.gz
-859b7a9332bc60507d7ff4b7337e8cf9b98a0c9ea7b56aee7be40f7ba0df56ba  0.0.28/lantern-server-manager_0.0.28_linux_arm64.tar.gz

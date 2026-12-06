@@ -1,0 +1,6 @@
+# lantern-box release assets: <sha256>  <version>/<asset>
+# Checked by dockerfiles/fetch-verified.sh; see docs/devdocs/CHECKSUMS.md
+f92ca2da6702f6f169fde41bc6f50fa315d107b57e1208334ea9224aab3d6e33  0.0.256/lantern-box_0.0.256_linux_amd64.tar.gz
+0d5c501edd09f58e044d3de4889d16413de66175f3207379eb7894ad247f0e5e  0.0.256/lantern-box_0.0.256_linux_arm64.tar.gz
+6a33415681dbeee57b1708baa149f3f4bd1872f6a0b6933b3c9123563d1325ec  0.0.256/lantern-box_0.0.256_darwin_amd64.tar.gz
+437635de6df50011b7d4f31f1dd5651f87822efe71e1138ed14e59e70a7c59b4  0.0.256/lantern-box_0.0.256_darwin_arm64.tar.gz
