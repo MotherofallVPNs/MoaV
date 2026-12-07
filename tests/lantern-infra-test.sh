@@ -272,6 +272,15 @@ grep -qxF 'LANTERN_PROTOCOLS="${LANTERN_PROTOCOLS:-$LANTERN_DEFAULT_PROTOCOLS}"'
     || bad "empty LANTERN_PROTOCOLS selects: $(unset LANTERN_PROTOCOLS; lantern_protocols)"
 [ "$(LANTERN_PROTOCOLS="$PROTOCOLS" lantern_protocols)" = "$PROTOCOLS" ] && [ "$(LANTERN_PROTOCOLS="algeneva" lantern_protocols)" = "algeneva" ] \
     && ok "algeneva is still served when LANTERN_PROTOCOLS names it (opt-in)" || bad "naming algeneva in LANTERN_PROTOCOLS does not select it"
+# An unknown token must fail the library here (moav check / provisioning),
+# naming the bad token, not be silently dropped into a smaller served set.
+if LANTERN_PROTOCOLS="samizdat wobble" lantern_protocols >/dev/null 2>"$TMP/lp.err"; then
+    bad "the library accepts an unknown LANTERN_PROTOCOLS token instead of rejecting it"
+elif grep -qF -- "unknown protocol 'wobble'" "$TMP/lp.err"; then
+    ok "the library rejects an unknown LANTERN_PROTOCOLS token, naming it (not a silent drop)"
+else
+    bad "the library rejects the unknown token but does not name it: $(tail -1 "$TMP/lp.err")"
+fi
 
 # Server keys: minted once, kept, parsed (never sourced).
 KEYS_FILE="$TMP/keys.env"

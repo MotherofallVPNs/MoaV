@@ -84,6 +84,15 @@ lantern_protocol_port() {
 lantern_protocols() {
     local want=" ${LANTERN_PROTOCOLS:-$LANTERN_DEFAULT_PROTOCOLS} " p out=""
     want="${want//$'\n'/ }"; want="${want//$'\t'/ }"
+    # Reject any token the template cannot serve, naming it, so a typo fails
+    # here (in `moav check` and at provision time) instead of silently serving
+    # fewer protocols than the operator named.
+    for p in $want; do
+        if [[ " $LANTERN_ALL_PROTOCOLS " != *" $p "* ]]; then
+            _lantern_err "unknown protocol '$p' in LANTERN_PROTOCOLS (known: $LANTERN_ALL_PROTOCOLS)"
+            return 1
+        fi
+    done
     for p in $LANTERN_ALL_PROTOCOLS; do
         if [[ "$want" == *" $p "* ]]; then out="${out:+$out }$p"; fi
     done
