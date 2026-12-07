@@ -1661,6 +1661,7 @@ services:
         AWGTOOLS_VERSION: ${AWGTOOLS_VERSION:-3.1.20260812}
         SLIPSTREAM_VERSION: ${SLIPSTREAM_VERSION:-2026.04.22.1}
         DNSTT_VERSION: ${DNSTT_VERSION:-v1.20260501.0}
+        LANTERN_VERSION: ${LANTERN_VERSION:-0.0.256}
     container_name: moav-client
     volumes:
       - ./outputs/bundles:/bundles:ro

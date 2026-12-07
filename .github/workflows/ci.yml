@@ -118,6 +118,8 @@ jobs:
         run: bash tests/dns-tunnel-bundle-test.sh
       - name: DNS-tunnel startup gating (dnstt / MasterDNS / XDNS)
         run: bash tests/dns-tunnel-startup-test.sh
+      - name: e2e domainless pass saves the enabled profile set (not `all`)
+        run: bash tests/e2e-enabled-profiles-test.sh
       - name: user subscription vs bundle-blob distinction
         run: bash tests/user-subscription-test.sh
       - name: bundle guide section visibility (all protocols)

@@ -15,6 +15,10 @@
 #   - it works: a provisioned user passes traffic over each of the five
 #     protocols against a real lantern-box server, and a revoked one does not;
 #   - the entrypoint renders the roster into the config it starts lantern-box on;
+#   - `moav test` (tests/client-test.sh) proves all of that from the outside: it
+#     drives the user's lantern.json with a lantern-box client and reports each
+#     of the five protocols and the urltest group, pass for a provisioned user
+#     and fail for a revoked one. The e2e workflow gates on those results;
 #   - no key or credential is ever printed.
 #
 # No Docker. The lantern-box binary is downloaded once (pinned sha256, cached,
@@ -94,6 +98,42 @@ for f in users.json config.json keys.env; do
 done
 check "uninstall --wipe removes the roster" sh -c "grep 'for _lantern_file in' '$ROOT/lib/install.sh' | grep -qw users.json"
 check ".env.example documents LANTERN_ALGENEVA_STRATEGY" grep -qE '^#? ?LANTERN_ALGENEVA_STRATEGY=' "$ROOT/.env.example"
+# The e2e gate. `moav test` runs in the client image, so that image carries the
+# same pinned lantern-box as the server; e2e.yml turns the bearer on, requires
+# all five protocols live and then a revoke; none of it changes the default.
+CLIENT_TEST="$ROOT/tests/client-test.sh"
+CLIENT_DOCKERFILE="$ROOT/dockerfiles/Dockerfile.client"
+E2E="$ROOT/.github/workflows/e2e.yml"
+RESULT_NAMES="lantern lantern-shadowsocks lantern-samizdat lantern-reflex lantern-hysteria2 lantern-algeneva"
+check "moav test runs the Lantern test" \
+    sh -c "grep -q '^test_lantern() {' '$CLIENT_TEST' && grep -qx '    test_lantern' '$CLIENT_TEST'"
+[ "$(grep -c "for protocol in .* $RESULT_NAMES readme; do" "$CLIENT_TEST")" = 2 ] \
+    && ok "moav test reports the group and the five protocols, as JSON and as text" \
+    || bad "client-test.sh's output loops do not list: $RESULT_NAMES"
+check "moav test tells the Lantern test whether the bearer is enabled" \
+    sh -c "sed -n '/^cmd_test() {/,/^}/p' '$ROOT/lib/menu.sh' | grep -qF -- '-e \"ENABLE_LANTERN=\${enable_lantern:-false}\"'"
+check "the client image fetches lantern-box through fetch-verified.sh with lantern-box.sha256" \
+    sh -c "grep -q 'source=dockerfiles/checksums/lantern-box.sha256' '$CLIENT_DOCKERFILE' \
+        && grep -q 'fetch-verified.sh fetch /pins/lantern-box.sha256' '$CLIENT_DOCKERFILE' \
+        && grep -qF 'lantern-box/releases/download/v\${LANTERN_VERSION}/lantern-box_\${LANTERN_VERSION}_linux_\${ARCH}.tar.gz' '$CLIENT_DOCKERFILE'"
+grep -qxF "ARG LANTERN_VERSION=$(get_env_val LANTERN_VERSION "$ROOT/.env.example")" "$CLIENT_DOCKERFILE" \
+    && ok "the client image defaults to the lantern-box version .env.example pins" \
+    || bad "Dockerfile.client's ARG LANTERN_VERSION differs from .env.example"
+awk '$0 == "  client:" {c = 1; next} c && /^  [a-zA-Z0-9_-]+:$/ {exit} c' "$ROOT/docker-compose.yml" \
+    | grep -qF 'LANTERN_VERSION: ${LANTERN_VERSION:-' \
+    && ok "compose builds the client image with LANTERN_VERSION" || bad "docker-compose.yml does not pass LANTERN_VERSION to the client build"
+[ "$(grep -cF 'sed -i "s|^ENABLE_LANTERN=.*|ENABLE_LANTERN=true|" .env' "$E2E")" = 2 ] \
+    && ok "e2e.yml enables Lantern in the main .env and in the domainless pass" \
+    || bad "e2e.yml does not set ENABLE_LANTERN=true in both of its .env preparations"
+check "e2e.yml requires all five protocols live, in the main pass and the domainless pass" \
+    sh -c "grep -qF 'e2e-lantern-assert.sh pass e2e-results.json' '$E2E' && grep -qF 'e2e-lantern-assert.sh pass e2e-domainless.json' '$E2E'"
+check "e2e.yml revokes a working user and requires all five to refuse them, with an unrevoked user as control" \
+    sh -c "grep -qF 'e2e-lantern-assert.sh pass e2e-lantern-before.json' '$E2E' \
+        && grep -qF 'e2e-lantern-assert.sh refused e2e-lantern-revoked.json' '$E2E' \
+        && grep -qF 'e2e-lantern-assert.sh pass e2e-lantern-control.json' '$E2E'"
+check "the e2e runner keeps access to configs/lantern across lantern-box restarts (ACL, owner stays root)" \
+    sh -c "grep -q '^root_read=(.*configs/lantern' '$ROOT/tests/e2e-runner-access.sh' && grep -qF '! -path configs/lantern' '$ROOT/tests/e2e-runner-access.sh'"
+check "Lantern stays off by default (.env.example)" grep -qx 'ENABLE_LANTERN=false' "$ROOT/.env.example"
 # Nothing in the library, or in the scripts that call it, may print a secret.
 leaks="$(grep -nE '^[[:space:]]*(echo|printf|log_[a-z]+|_lantern_(err|warn)) .*\$\{?(LANTERN_U_|LANTERN_MASTER_KEY|LANTERN_SS_PSK|LANTERN_SS_USER_PSK|LANTERN_SAMIZDAT_PRIVATE_KEY|LANTERN_SAMIZDAT_SHORT_ID|LANTERN_PASSWORD|LANTERN_REFLEX_TOKEN)' \
     "$LIB" "$ROOT/scripts/generate-user.sh" "$ROOT/scripts/user-add.sh" "$ROOT/scripts/user-revoke.sh" "$ROOT/scripts/bootstrap.sh" \
@@ -641,6 +681,130 @@ print(" ".join(str(s.getsockname()[1]) for s in socks))' "$1"
     rm -f "$E/exec.args"
     run_entry && [ -s "$E/exec.args" ] && [ "$(counts "$E/run/config.json")" = '[1,1,1,1,1]' ] \
         && ok "entrypoint: a corrupt roster still starts, on the bootstrap credential only" || bad "entrypoint: a corrupt roster stops or opens the bearer"
+
+    # --- 8. `moav test` drives the bundle (tests/client-test.sh) -------------------------------
+    # What the e2e workflow gates on, here against the loopback server: the
+    # Lantern test of `moav test` on a bundle written the way `moav user add`
+    # writes it, and tests/e2e-lantern-assert.sh on its result. client-test.sh
+    # keeps its results in associative arrays, so it needs bash 4.
+    bash4=""
+    for cand in "${BASH:-}" bash /opt/homebrew/bin/bash /usr/local/bin/bash; do
+        [ -n "$cand" ] || continue
+        if "$cand" -c '[ "${BASH_VERSINFO[0]}" -ge 4 ]' 2>/dev/null; then bash4="$cand"; break; fi
+    done
+    if [ -z "$bash4" ] && [ -z "${CI:-}" ]; then
+        skip "moav test against the loopback server (client-test.sh needs bash 4; this is $BASH_VERSION)"
+    elif [ -z "$bash4" ]; then
+        bad "no bash 4 to run tests/client-test.sh"
+    else
+        M="$TMP/moav-test"; mkdir -p "$M"
+        ASSERT="$ROOT/tests/e2e-lantern-assert.sh"
+        # lantern.json as `moav user add` writes it, for the loopback server. The
+        # group tests its members against a public URL: point it at the local
+        # page, so the failover check needs no Internet.
+        moav_bundle() {   # <user> <dir>
+            mkdir -p "$2"
+            ( SERVER_IP=127.0.0.1; PORT_LANTERN="$P_SS"; PORT_LANTERN_SAMIZDAT="$P_SAM"; PORT_LANTERN_REFLEX="$P_REF"
+              PORT_LANTERN_HYSTERIA2="$P_HY2"; PORT_LANTERN_ALGENEVA="$P_ALG"
+              lantern_write_client_bundle "$2" "$1" ) || return 1
+            jq --arg url "$target" '(.outbounds[] | select(.type == "urltest") | .url) = $url' "$2/lantern.json" > "$2/lantern.json.new" \
+                && mv -f "$2/lantern.json.new" "$2/lantern.json"
+        }
+        # Run client-test.sh on a bundle directory, verbose; the result document
+        # goes to <name>.json and everything it printed to <name>.out.
+        moav_test() {   # <bundle dir> <name> [VAR=value ...]
+            local dir="$1" name="$2"; shift 2
+            env CONFIG_DIR="$dir" JSON_OUTPUT=true VERBOSE=true TEST_URL="$target" TEST_TIMEOUT=4 LANTERN_BOX_BIN="$bin" "$@" \
+                "$bash4" "$CLIENT_TEST" > "$M/$name.stdout" 2> "$M/$name.stderr"
+            awk '/^{/{p=1} p{print}' "$M/$name.stdout" > "$M/$name.json"
+            cat "$M/$name.stdout" "$M/$name.stderr" > "$M/$name.out"
+        }
+        statuses() {   # <name> : the group's status, then the five protocols'
+            local n out=""
+            for n in $RESULT_NAMES; do
+                out="${out:+$out }$(jq -r --arg n "$n" '.tests[$n].status // "absent"' "$M/$1.json" 2>/dev/null || echo unreadable)"
+            done
+            echo "$out"
+        }
+        moav_bundle alice "$M/alice" && moav_bundle bob "$M/bob" \
+            && ok "moav test: a bundle is written for the loopback server" || bad "moav test: could not write the test bundles"
+
+        if start_server; then
+            moav_test "$M/alice" alice
+            [ "$(statuses alice)" = "pass pass pass pass pass pass" ] \
+                && ok "moav test: a provisioned user passes on all five protocols and through the group" \
+                || bad "moav test: alice [group shadowsocks samizdat reflex hysteria2 algeneva] = $(statuses alice)"
+            jq -r '.tests.lantern.detail' "$M/alice.json" 2>/dev/null | grep -q 'fails over to .* with the other 4 protocol(s) down' \
+                && ok "moav test: the group fails over to one protocol with the other four unreachable" \
+                || bad "moav test: the group result does not show a failover: $(jq -r '.tests.lantern.status' "$M/alice.json" 2>/dev/null)"
+            bash "$ASSERT" pass "$M/alice.json" >/dev/null 2>&1 \
+                && ok "e2e gate: e2e-lantern-assert.sh pass accepts that result" || bad "e2e-lantern-assert.sh pass rejects a run where everything passed"
+            bash "$ASSERT" refused "$M/alice.json" >/dev/null 2>&1 \
+                && bad "e2e-lantern-assert.sh refused accepts a user who passes traffic" || ok "e2e gate: e2e-lantern-assert.sh refused rejects a user who still passes"
+            # The gate must be able to fail: one protocol down is not a pass.
+            jq '.tests["lantern-reflex"].status = "skip"' "$M/alice.json" > "$M/one-skipped.json"
+            jq 'del(.tests["lantern-algeneva"])' "$M/alice.json" > "$M/one-absent.json"
+            bash "$ASSERT" pass "$M/one-skipped.json" >/dev/null 2>&1 || bash "$ASSERT" pass "$M/one-absent.json" >/dev/null 2>&1 \
+                && bad "e2e-lantern-assert.sh pass accepts a skipped or missing protocol" \
+                || ok "e2e gate: a skipped or missing protocol fails the pass assertion"
+
+            # Nothing from the bundle may reach the output, even with -v.
+            leaked=0
+            for secret in $(jq -r '.outbounds[] | [.password, .short_id, .key_pem] | map(select(type == "string")) | .[]
+                                   | split("\n")[] | split(":")[] | select(length >= 8 and (startswith("-----") | not))' "$M/alice/lantern.json"); do
+                grep -qF -- "$secret" "$M/alice.out" && leaked=1
+            done
+            [ "$leaked" = 0 ] && ok "moav test -v prints no credential and no key from the bundle" || bad "moav test printed a secret from lantern.json"
+
+            # Revoke alice the way `moav user revoke` does and restart the server:
+            # the bundle she still holds must fail on all five.
+            lantern_remove_user alice >/dev/null 2>&1
+            if start_server; then
+                moav_test "$M/alice" revoked
+                [ "$(statuses revoked)" = "fail fail fail fail fail fail" ] \
+                    && ok "moav test: a revoked user fails on all five protocols and through the group" \
+                    || bad "moav test: revoked alice [group shadowsocks samizdat reflex hysteria2 algeneva] = $(statuses revoked)"
+                bash "$ASSERT" refused "$M/revoked.json" >/dev/null 2>&1 \
+                    && ok "e2e gate: e2e-lantern-assert.sh refused accepts that result" || bad "e2e-lantern-assert.sh refused rejects a refused user"
+                bash "$ASSERT" pass "$M/revoked.json" >/dev/null 2>&1 \
+                    && bad "e2e-lantern-assert.sh pass accepts a refused user" || ok "e2e gate: e2e-lantern-assert.sh pass rejects a refused user"
+                leaked=0
+                for secret in $(jq -r '.outbounds[] | [.password, .short_id, .key_pem] | map(select(type == "string")) | .[]
+                                       | split("\n")[] | split(":")[] | select(length >= 8 and (startswith("-----") | not))' "$M/alice/lantern.json"); do
+                    grep -qF -- "$secret" "$M/revoked.out" && leaked=1
+                done
+                [ "$leaked" = 0 ] && ok "moav test -v prints no credential when every protocol fails" || bad "a failing moav test printed a secret from lantern.json"
+                # The control the workflow uses: the server is up, it is the revoke that refuses.
+                moav_test "$M/bob" control
+                [ "$(statuses control)" = "pass pass pass pass pass pass" ] \
+                    && ok "moav test: a user who was not revoked still passes on all five" \
+                    || bad "moav test: bob after alice's revoke [group shadowsocks samizdat reflex hysteria2 algeneva] = $(statuses control)"
+            else
+                bad "moav test: the server does not restart after the revoke: $(tail -3 "$L/server.log")"
+            fi
+            lantern_add_user alice >/dev/null 2>&1
+            # A refused user and a skipped test are different things to the gate.
+            echo '{"tests": {"lantern": {"status": "skip", "detail": ""}}}' > "$M/skipped.json"
+            bash "$ASSERT" refused "$M/skipped.json" >/dev/null 2>&1 || bash "$ASSERT" refused "$M/missing.json" >/dev/null 2>&1 \
+                && bad "e2e-lantern-assert.sh refused accepts a test that never ran" \
+                || ok "e2e gate: a test that never ran is not taken for a refusal"
+        else
+            bad "moav test: the lantern-box server does not start: $(tail -3 "$L/server.log")"
+        fi
+        [ -n "$SERVER_PID" ] && { kill "$SERVER_PID" 2>/dev/null; wait "$SERVER_PID" 2>/dev/null; }
+
+        # When there is nothing to test, it says so and reports no protocol.
+        mkdir -p "$M/empty"
+        moav_test "$M/empty" nobundle
+        moav_test "$M/alice" disabled ENABLE_LANTERN=false
+        moav_test "$M/alice" nobinary LANTERN_BOX_BIN="$M/no-such-lantern-box"
+        skipped=1
+        for name in nobundle disabled nobinary; do
+            [ "$(statuses "$name")" = "skip absent absent absent absent absent" ] || skipped=0
+        done
+        [ "$skipped" = 1 ] && ok "moav test: no lantern.json, a disabled bearer, or no lantern-box client is a skip, not a failure" \
+            || bad "moav test: nobundle=[$(statuses nobundle)] disabled=[$(statuses disabled)] nobinary=[$(statuses nobinary)]"
+    fi
 fi
 
 echo ""

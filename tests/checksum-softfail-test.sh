@@ -141,8 +141,8 @@ cp "$ROOT/.env.example" "$CO/.env"
 
 # --- 5. Dockerfiles -------------------------------------------------------------
 client="$ROOT/dockerfiles/Dockerfile.client"
-if ! grep -q 'exit "$rc"' "$client" && [ "$(grep -c 'checksum mismatch, SKIPPED (optional' "$client")" -eq 4 ]; then
-    ok "client image: the four optional tools skip on a mismatch instead of stopping the build"
+if ! grep -q 'exit "$rc"' "$client" && [ "$(grep -c 'checksum mismatch, SKIPPED (optional' "$client")" -eq 5 ]; then
+    ok "client image: the five optional tools skip on a mismatch instead of stopping the build"
 else
     bad "client image: an optional tool can still stop the build"
 fi

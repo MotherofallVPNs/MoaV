@@ -543,6 +543,12 @@ cmd_test() {
     local tun_flags=()
     [[ -c /dev/net/tun ]] && tun_flags=(--cap-add=NET_ADMIN --device=/dev/net/tun)
 
+    # A bundle keeps its lantern.json after ENABLE_LANTERN is switched off (the
+    # bearer then idles), so the Lantern test is told whether the bearer is
+    # meant to be up: off is a skip, not five failures.
+    local enable_lantern
+    enable_lantern=$(get_env_val "ENABLE_LANTERN" ".env" "false")
+
     # Run test (mount bundle + dnstt/slipstream outputs)
     docker run --rm \
         ${tun_flags[@]+"${tun_flags[@]}"} \
@@ -550,6 +556,7 @@ cmd_test() {
         -v "$(pwd)/outputs/dnstt:/dnstt:ro" \
         -v "$(pwd)/outputs/slipstream:/slipstream:ro" \
         -e ENABLE_DEPRECATED_WIREGUARD_OUTBOUND=true \
+        -e "ENABLE_LANTERN=${enable_lantern:-false}" \
         moav-client --test $json_flag $verbose_flag
 }
 

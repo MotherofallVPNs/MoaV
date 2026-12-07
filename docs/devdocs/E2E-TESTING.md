@@ -175,6 +175,11 @@ sets `INITIAL_USERS=1` + `DEFAULT_PROFILES=all` (`INITIAL_USERS` is a **count**,
 not a name; the run then adds a named `e2e-test` user to also exercise
 `moav user add`).
 
+A domainless pass saves the enabled profile set instead of `all`
+(`tests/e2e-enabled-profiles.sh`). `moav bootstrap --yes` starts the saved
+profiles as they are, and the compose profile `all` holds trusttunnel and
+dns-router whatever `ENABLE_*` says; without a domain both crash-loop.
+
 ---
 
 ## 3. Run it
@@ -194,7 +199,7 @@ not a name; the run then adds a named `e2e-test` user to also exercise
 |---|---|
 | `tier` | **`default`** — domain mode only (fast). **`full`** — domain **+** a second domainless phase. **`mega`** — full **+** `build --local` (monitoring images from source) **+** `uninstall --wipe --remove-images` on teardown. `full`/`mega` re-issue a cert (see below). |
 | `verbose` | Per-protocol debug output from `client-test.sh` (`-v`). |
-| `domainless_only` | **No DOMAIN / no cert** — certbot self-skips, so this **never touches the Let's Encrypt rate limit**. Runs the IP-only protocols (Reality, XHTTP, Shadowsocks, WireGuard…) and still builds the client image — the fast way to validate everything *except* the TLS-domain protocols. Overrides the tier's domain portion; needs no `E2E_DOMAIN`/`E2E_ACME_EMAIL`. |
+| `domainless_only` | **No DOMAIN / no cert** — certbot self-skips, so this **never touches the Let's Encrypt rate limit**. Runs the IP-only protocols (Reality, XHTTP, Shadowsocks, WireGuard, Lantern…) and still builds the client image — the fast way to validate everything *except* the TLS-domain protocols. Overrides the tier's domain portion; needs no `E2E_DOMAIN`/`E2E_ACME_EMAIL`. This is also the free way to run the [Lantern gate](#lantern-all-five-protocols-live-then-revoke). |
 
 > A future tier (or an extension of `full`) will also drive a real **moav-client** connection test end-to-end.
 
@@ -222,13 +227,18 @@ git clone https://github.com/MotherofallVPNs/moav && cd moav
 cp .env.example .env
 # edit .env: set DOMAIN, ACME_EMAIL, ADMIN_PASSWORD, SERVER_IP,
 #            INITIAL_USERS=1, DEFAULT_PROFILES=all
-#            (leave DOMAIN empty to reproduce a domainless run — no cert)
+#            (leave DOMAIN empty to reproduce a domainless run — no cert; then
+#            also turn off the domain-only protocols as the workflow does and
+#            run `bash tests/e2e-enabled-profiles.sh` instead of saving `all`)
+#            ENABLE_SNELL=true and ENABLE_LANTERN=true (off by default; the
+#            workflow turns both on)
 
 ./moav.sh build
 ./moav.sh bootstrap        # generates keys, obtains certs, creates the user
 ./moav.sh start all
 sleep 45                   # let services settle
 
+./moav.sh user add e2e-test      # the workflow tests a user it adds itself
 ./moav.sh test e2e-test          # human-readable results
 ./moav.sh test e2e-test --json   # machine-readable (what CI evaluates)
 
@@ -265,6 +275,7 @@ connects and fetches an exit IP through the tunnel.
 | Strength | Protocols |
 |---|---|
 | **Live exit-IP** | reality, trojan, hysteria2, ss, xhttp |
+| **Live exit-IP, once per protocol, then revoke** | lantern: `lantern-shadowsocks`, `lantern-samizdat`, `lantern-reflex`, `lantern-hysteria2`, `lantern-algeneva`, each through a local proxy routed to that outbound alone, plus `lantern` for the urltest group and its failover. Required to pass; see [below](#lantern-all-five-protocols-live-then-revoke) |
 | Live, warn-gated | cdn (operator Cloudflare), xdns (resolver-sensitive) |
 | **Live exit-IP, once per transport** | trusttunnel: an HTTP/2 pass and an HTTP/3 pass, each with the other transport firewalled off (the client switches transport on its own otherwise). Either one failing is a `fail`. Without `/dev/net/tun` it degrades to a port-reachability pass |
 | Live if binary present, else warn | dnstt |
@@ -292,15 +303,77 @@ reaches a real exit-IP pass on a host with the kernel module — i.e. a real
 server, which is the upgrade-in-place milestone, not the fresh-install CI.
 
 So in CI today, WG/AWG are **warn**, and the fresh-install guarantee rests on
-the five live-exit-IP protocols above. This is a deliberate honesty fix: WG used
+the five live-exit-IP protocols above (and on Lantern's five). This is a deliberate honesty fix: WG used
 to report *pass* on a mere DNS resolve of the endpoint. To make WG/AWG genuinely
 live in CI, add a userspace impl to `Dockerfile.client` and set
 `WG_QUICK_USERSPACE_IMPLEMENTATION` — filed as a follow-up.
 
+### Lantern: all five protocols live, then revoke
+
+Lantern is off by default (`ENABLE_LANTERN=false` in `.env.example`). The
+workflow turns it on in every pass, the way it does Snell. It needs no domain
+and no certificate, so **`domainless_only` exercises all of it without touching
+Let's Encrypt** and can be repeated freely:
+
+```bash
+gh workflow run e2e.yml -R MotherofallVPNs/MoaV --ref <branch> -f domainless_only=true
+```
+
+The default tier (the same command without `-f domainless_only=true`) runs the
+same Lantern checks in domain mode. It reuses the preserved certificate, so it
+spends no issuance either.
+
+What a green run proves, against the real `lantern` container on its published
+ports (8446 to 8450):
+
+- **Each protocol on its own.** A user's `lantern.json` races its five
+  outbounds behind a urltest group, which by itself would exercise only the
+  fastest. `moav test` starts one lantern-box client on the bundle's own
+  outbounds, gives each a local proxy routed to that outbound and nothing else,
+  and fetches through every one: `lantern-shadowsocks`, `lantern-samizdat`,
+  `lantern-reflex`, `lantern-hysteria2` (the Hysteria2X client), `lantern-algeneva`.
+- **The group, and its failover** (`lantern`). Traffic through the bundle as
+  shipped (selector → urltest), then again with every protocol but one pointed
+  at a closed port: the group has to leave the dead ones and settle on the one
+  left.
+- **Revoke.** A dedicated step adds a user, confirms all five pass, runs
+  `moav user revoke`, and requires the bundle that user still holds to **fail on
+  all five**. lantern-box has no reload, so add and revoke restart the
+  container; the step waits on the container's own health check. A bearer that
+  is down refuses everyone, so `e2e-test`, who was not revoked, must still pass
+  afterwards.
+
+*Evaluate results* requires all six entries to be `pass`
+(`tests/e2e-lantern-assert.sh`). A `skip` there is a failure: it means the
+bundle had no `lantern.json` or the client image had no lantern-box.
+
+Three things make this work, and break it when they drift:
+
+- **The client image carries lantern-box.** sing-box cannot load `lantern.json`
+  (no samizdat, reflex, algeneva or hysteria2x outbound). `Dockerfile.client`
+  fetches the same pinned release as `Dockerfile.lantern`, through
+  `fetch-verified.sh`, and ships it with its glibc (the image is Alpine). It is
+  an optional tool: if the download fails the image still builds and the
+  Lantern test reports `skip`, which the gate then fails.
+- **`moav test` tells the test whether Lantern is on.** A bundle keeps its
+  `lantern.json` after `ENABLE_LANTERN` is switched off, so a disabled bearer is
+  a `skip`, not five failures.
+- **The runner keeps access to `configs/lantern` by ACL**
+  (`tests/e2e-runner-access.sh`). The Lantern entrypoint hands its files back
+  to `root:2000` on every start, so a plain `chown` to the runner would last
+  until the first `user add` and the next one would fail its write check.
+
+The same test, the assert script and the revoke sequence run per PR against a
+loopback lantern-box server in `tests/lantern-provision-test.sh` (no Docker).
+What only the self-hosted run shows is the real stack: the compose service,
+its published ports and egress rules, `moav user add` and `revoke` restarting
+the container, and the client image built by `moav test`.
+
 Lifecycle covered: bootstrap → start → `user add` (bundle non-empty) → forced
 **re-bootstrap** (orphan guard + per-inbound reconcile assert) →
 **`regenerate-users`** (command itself; asserts reconcile + zero unrendered
-placeholders) → per-protocol connectivity → CLI smoke (~25 subcommands incl.
+placeholders) → per-protocol connectivity → **Lantern revoke** (a revoked user
+is refused on all five protocols) → CLI smoke (~25 subcommands incl.
 `--package` zip render assert, `user base64`, standalone packager,
 `doctor peers`) → uninstall.
 

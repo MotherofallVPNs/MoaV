@@ -13,6 +13,8 @@ name: e2e
 #   full    — domain + domainless
 #   mega    — domain + domainless + build --local (monitoring from source) + remove images
 # `domainless_only: true` overrides the domain portion for a Let's-Encrypt-free run.
+# Lantern (IP-only) is enabled in every pass, so `domainless_only` is also the
+# free way to run the Lantern gate: all five protocols live, then revoke-refused.
 #
 # COST: full and mega tear down with `uninstall --wipe`, which destroys the cert
 # volume, so each spends a Let's Encrypt issuance. LE allows 5 per 168h for the
@@ -160,6 +162,21 @@ jobs:
           # Snell is off by default; enable it so e2e exercises the inbound,
           # provisioning, bundle, and the client-test reachability check.
           sed -i "s|^ENABLE_SNELL=.*|ENABLE_SNELL=true|" .env
+          # Lantern is off by default too; enable it so e2e stands the bearer up,
+          # provisions a user and passes traffic over each of its five protocols
+          # (tests/client-test.sh). It is IP-only (no domain, no certificate), so
+          # it runs in the domain and the domainless pass alike.
+          sed -i "s|^ENABLE_LANTERN=.*|ENABLE_LANTERN=true|" .env
+          grep -qx 'ENABLE_LANTERN=true' .env \
+            || { echo "::error::could not enable Lantern: .env.example has no ENABLE_LANTERN line"; exit 1; }
+          if [ "$E2E_DOMAINLESS_ONLY" = "true" ]; then
+            # LAST, after every ENABLE_* edit above. `bootstrap --yes` starts the
+            # saved DEFAULT_PROFILES as they are, and the compose profile `all`
+            # holds trusttunnel + dns-router whatever ENABLE_* says, so both came
+            # up with nothing to serve and crash-looped. Save the enabled set
+            # instead, as `moav domainless` and the installer do.
+            bash tests/e2e-enabled-profiles.sh .env
+          fi
 
       - name: Build images
         run: ./moav.sh build
@@ -262,6 +279,10 @@ jobs:
           if grep -qE '^ENABLE_WIREGUARD=true' .env; then
             _have 'moav-*-wg.conf' || _have 'wireguard.conf' \
               || { echo "::error::WireGuard enabled but user add produced no WireGuard config"; exit 1; }
+          fi
+          if grep -qE '^ENABLE_LANTERN=true' .env; then
+            _have 'lantern.json' \
+              || { echo "::error::Lantern enabled but user add produced no lantern.json"; exit 1; }
           fi
 
       - name: Regression — added user survives a re-bootstrap (orphan guard)
@@ -695,6 +716,12 @@ jobs:
             require_pass trojan     || bad=1
             require_pass hysteria2  || bad=1
           fi
+          # Lantern on => each of its five protocols, and the urltest group that
+          # races them, must pass live. A skip (no lantern.json in the bundle, no
+          # lantern-box in the client image) is lost coverage, not a pass.
+          if grep -qE '^ENABLE_LANTERN=true' .env; then
+            bash tests/e2e-lantern-assert.sh pass e2e-results.json || bad=1
+          fi
           # Absolute floor regardless of which protocols are on: a real run
           # produces several live passes, never just readme.
           passes=$(jq '[.tests[] | select(.status=="pass")] | length' e2e-results.json)
@@ -704,6 +731,68 @@ jobs:
             bad=1
           fi
           [ "$bad" -eq 0 ]
+
+      - name: Lantern — a revoked user is refused on all five protocols
+        run: |
+          # The connectivity run proved that a provisioned user passes traffic over
+          # each Lantern protocol. This is the other half: `moav user revoke` must
+          # cut that same user off on every one of them, on the live server.
+          # lantern-box has no reload, so add and revoke each restart its container:
+          # wait until it serves again before asking. And a bearer that is down
+          # refuses everyone, which would pass for the wrong reason, so a user who
+          # was NOT revoked must still get through afterwards.
+          set -uo pipefail
+          if ! grep -qE '^ENABLE_LANTERN=true' .env; then
+            echo "Lantern is not enabled in this run — nothing to check"; exit 0
+          fi
+          U=lantern-revoke
+          kept="$RUNNER_TEMP/lantern-revoked.json"
+          trap 'rm -f "$kept"' EXIT
+
+          lantern_ready() {
+            # The container's own health check: lantern-box is PID 1 and every inbound is bound.
+            for _ in $(seq 1 60); do
+              docker exec moav-lantern /entrypoint.sh healthcheck >/dev/null 2>&1 && return 0
+              sleep 1
+            done
+            echo "::error::moav-lantern is not serving 60s after the restart"
+            docker logs --tail 30 moav-lantern 2>&1 || true
+            return 1
+          }
+          # The Lantern part of `moav test` on one lantern.json: the same client
+          # image and script, with nothing else in the bundle to wait for.
+          lantern_test() {  # <lantern.json> <results.json>
+            local dir; dir="$(mktemp -d "$RUNNER_TEMP/lantern-bundle.XXXXXX")"
+            cp "$1" "$dir/lantern.json"
+            docker run --rm -v "$dir:/config:ro" -e ENABLE_LANTERN=true moav-client --test --json \
+              | awk '/^{/{p=1} p{print}' > "$2" || true
+            rm -rf "$dir"
+          }
+
+          ./moav.sh user revoke "$U" >/dev/null 2>&1 || true
+          rm -rf "outputs/bundles/$U" "state/users/$U"
+          ./moav.sh user add "$U"
+          bash tests/e2e-runner-access.sh
+          test -s "outputs/bundles/$U/lantern.json" \
+            || { echo "::error::user add wrote no lantern.json for $U"; exit 1; }
+
+          echo "== before the revoke: $U passes on all five =="
+          lantern_ready
+          lantern_test "outputs/bundles/$U/lantern.json" e2e-lantern-before.json
+          bash tests/e2e-lantern-assert.sh pass e2e-lantern-before.json
+
+          # `user revoke` deletes the bundle: keep the file the revoked user still holds.
+          install -m 600 "outputs/bundles/$U/lantern.json" "$kept"
+          ./moav.sh user revoke "$U"
+
+          echo "== after the revoke: $U is refused on all five =="
+          lantern_ready
+          lantern_test "$kept" e2e-lantern-revoked.json
+          bash tests/e2e-lantern-assert.sh refused e2e-lantern-revoked.json
+
+          echo "== control: e2e-test, not revoked, still passes on all five =="
+          lantern_test outputs/bundles/e2e-test/lantern.json e2e-lantern-control.json
+          bash tests/e2e-lantern-assert.sh pass e2e-lantern-control.json
 
       - name: CLI smoke test
         run: bash tests/cli-smoke-test.sh
@@ -767,6 +856,11 @@ jobs:
           # Snell is off by default; enable it so e2e exercises the inbound,
           # provisioning, bundle, and the client-test reachability check.
           sed -i "s|^ENABLE_SNELL=.*|ENABLE_SNELL=true|" .env
+          # Lantern needs no domain: all five of its protocols run here too.
+          sed -i "s|^ENABLE_LANTERN=.*|ENABLE_LANTERN=true|" .env
+          # LAST, after every ENABLE_* edit: `all` would have bootstrap start
+          # trusttunnel + dns-router with nothing to serve (see Prepare .env).
+          bash tests/e2e-enabled-profiles.sh .env
 
           echo "== domainless: bootstrap -> start -> user add -> test =="
           ./moav.sh bootstrap --yes
@@ -783,6 +877,7 @@ jobs:
           fails=$(jq '[.tests[] | select(.status=="fail")] | length' e2e-domainless.json); fails=${fails:-1}
           echo "domainless failed protocols: $fails"
           [ "$fails" -eq 0 ] || { echo "::error::domainless: $fails protocol(s) failed"; exit 1; }
+          bash tests/e2e-lantern-assert.sh pass e2e-domainless.json
 
       - name: Diagnostics on failure
         if: failure()
@@ -809,6 +904,9 @@ jobs:
             e2e-raw.txt
             e2e-domainless.json
             e2e-domainless-raw.txt
+            e2e-lantern-before.json
+            e2e-lantern-revoked.json
+            e2e-lantern-control.json
             compose-logs.txt
           if-no-files-found: warn
 

@@ -90,6 +90,7 @@ If any component versions were bumped in this release, verify they are consisten
 | Grafana | `GRAFANA_VERSION` | — | `Dockerfile.grafana` |
 | Slipstream (deprecated, frozen) | `SLIPSTREAM_VERSION` | slipstream + client build args | `Dockerfile.slipstream`, `Dockerfile.client`. Do not bump: upstream is archived. The default version's SHA256 digests are pinned in both Dockerfiles; a non-default version is verified against that release's `SHA256SUMS`. |
 | telemt | `TELEMT_VERSION` | telemt build args | `Dockerfile.telemt` |
+| Lantern (lantern-box) | `LANTERN_VERSION` | lantern + client build args | `Dockerfile.lantern`, `Dockerfile.client` |
 | Conduit | `CONDUIT_VERSION` | conduit build args | `Dockerfile.conduit` |
 
 Pattern: `.env.example` is the source, `docker-compose.yml` passes as build arg with fallback default, `Dockerfile` has `ARG` with same fallback default.

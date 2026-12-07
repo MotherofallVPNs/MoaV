@@ -2,7 +2,8 @@
 # MoaV Client - Multi-protocol client for testing and connecting
 # =============================================================================
 # Supports: Reality, Trojan, AnyTLS, Hysteria2, XHTTP, WireGuard (via wstunnel),
-#           AmneziaWG, dnstt, Slipstream (deprecated), TrustTunnel, Tor/Snowflake
+#           AmneziaWG, dnstt, Slipstream (deprecated), TrustTunnel, Tor/Snowflake,
+#           Lantern (lantern-box, test mode only)
 #
 # Strategy: Download pre-built binaries with proper architecture detection
 # =============================================================================
@@ -90,6 +91,53 @@ RUN ARCH="${TARGETARCH:-amd64}" && \
     echo '#!/bin/sh' > /slipstream-wrapper.sh && \
     echo "exec $LINKER --library-path /slipstream-libs /usr/local/bin/slipstream-client-bin \"\$@\"" >> /slipstream-wrapper.sh && \
     chmod +x /slipstream-wrapper.sh
+
+# =============================================================================
+# Builder stage - download lantern-box (Go with cgo, glibc-linked)
+# `moav test` drives the bundle's lantern.json with it: sing-box has no samizdat,
+# reflex, algeneva or hysteria2x outbound. The release binary needs glibc, like
+# slipstream-client, so it is fetched on Debian and shipped with its libs.
+# Optional: on a checksum mismatch or a failed download the stage leaves
+# /lantern empty and the client image still builds without it.
+# =============================================================================
+FROM debian:bookworm-slim AS lantern-builder
+
+ARG TARGETARCH
+ARG LANTERN_VERSION=0.0.256
+
+RUN apt-get update && apt-get install -y --no-install-recommends curl ca-certificates && \
+    rm -rf /var/lib/apt/lists/*
+
+# Same asset and the same pins as dockerfiles/Dockerfile.lantern.
+RUN --mount=type=bind,source=dockerfiles/fetch-verified.sh,target=/pins/fetch-verified.sh \
+    --mount=type=bind,source=dockerfiles/checksums/lantern-box.sha256,target=/pins/lantern-box.sha256 \
+    ARCH=$(case "${TARGETARCH}" in \
+        arm64) echo "arm64" ;; \
+        *) echo "amd64" ;; \
+    esac) && \
+    mkdir -p /lantern/libs && \
+    echo "Downloading lantern-box ${LANTERN_VERSION} for ${ARCH}..." && \
+    rc=0; sh /pins/fetch-verified.sh fetch /pins/lantern-box.sha256 "${LANTERN_VERSION}" \
+        "https://github.com/getlantern/lantern-box/releases/download/v${LANTERN_VERSION}/lantern-box_${LANTERN_VERSION}_linux_${ARCH}.tar.gz" \
+        /tmp/lantern-box.tar.gz || rc=$?; \
+    [ "$rc" -ne 1 ] || echo "lantern-box: checksum mismatch, SKIPPED (optional, the image still builds)"; \
+    { [ "$rc" -eq 0 ] && \
+    tar -xzf /tmp/lantern-box.tar.gz --no-same-owner -C /tmp lantern-box && \
+    mv /tmp/lantern-box /lantern/lantern-box-bin && \
+    rm -f /tmp/lantern-box.tar.gz && \
+    chmod 755 /lantern/lantern-box-bin && \
+    /lantern/lantern-box-bin --help >/dev/null && \
+    ldd /lantern/lantern-box-bin | grep -oP '/\S+' | \
+    while read lib; do cp "$lib" /lantern/libs/; done && \
+    { cp /lib64/ld-linux-x86-64.so.2 /lantern/libs/ 2>/dev/null || \
+      cp /lib/ld-linux-aarch64.so.1 /lantern/libs/; } && \
+    LINKER=$(ls /lantern/libs/ld-linux-*) && \
+    printf '#!/bin/sh\nexec /opt/lantern/libs/%s --library-path /opt/lantern/libs /opt/lantern/lantern-box-bin "$@"\n' \
+        "${LINKER##*/}" > /lantern/lantern-box && \
+    chmod 755 /lantern/lantern-box && \
+    echo "lantern-box ${LANTERN_VERSION} fetched (${ARCH})"; } || \
+    { rm -rf /lantern && mkdir -p /lantern; \
+      [ "$rc" -eq 1 ] || echo "lantern-box: download failed (optional, needed for the Lantern test)"; }
 
 # =============================================================================
 # Final image - download pre-built binaries for correct architecture
@@ -216,6 +264,18 @@ COPY --from=slipstream-builder /slipstream-libs/ /slipstream-libs/
 COPY --from=slipstream-builder /slipstream-wrapper.sh /usr/local/bin/slipstream-client
 RUN chmod +x /usr/local/bin/slipstream-client /usr/local/bin/slipstream-client-bin && \
     echo "slipstream-client installed (bundled glibc)"
+
+# lantern-box: copy from its Debian builder (binary + bundled glibc libs + a
+# wrapper that starts it through the bundled linker). The directory is empty
+# when the download was skipped, and a binary that does not run here is left
+# out the same way: the tool is optional.
+COPY --from=lantern-builder /lantern/ /opt/lantern/
+RUN if [ -x /opt/lantern/lantern-box ] && /opt/lantern/lantern-box --help >/dev/null 2>&1; then \
+        ln -s /opt/lantern/lantern-box /usr/local/bin/lantern-box && \
+        echo "lantern-box installed (bundled glibc)"; \
+    else \
+        echo "lantern-box: not available (optional, needed for the Lantern test)"; \
+    fi
 
 # trusttunnel-client: download CLI client from TrustTunnelClient repo
 # TrustTunnelClient uses: linux-x86_64, linux-aarch64

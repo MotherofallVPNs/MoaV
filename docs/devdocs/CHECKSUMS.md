@@ -13,7 +13,7 @@ install. It is contained to the one image:
 | **Mismatch with a pin** | Downloaded once more (a truncated or proxied body is not tampering). Still different: that one image is not built, with `MOAV-CHECKSUM-MISMATCH artifact=... version=... pins=... expected=... actual=...` and a one-line fix in the build log. `moav build` carries on with the rest and records the service in `.moav_build.blocked`. `moav start` leaves it out (and what depends on it) only if no earlier image exists; a running container keeps its previous image. `moav doctor checksums`, `moav doctor services`, `moav status` (`checksum_blocked` in `--json`) and `moav apply` (`[moav-apply] blocked=...`, `blocked` in `--status --json`) show it. Exit codes stay 0. The next successful build of that service clears it. |
 | **No pin for the version** (an older or newer version in `.env`) | `MOAV-CHECKSUM-UNPINNED ...` and a warning, then the build continues with the file as downloaded. `moav build` lists such versions before it starts, and `moav doctor checksums` reports them as a warning. |
 | **Download failed** | As before: the build step fails, except for the optional client tools and the Xray source fallback. |
-| **Optional client tool mismatched** (Xray, wstunnel, TrustTunnel client, awg-tools in `Dockerfile.client`) | That tool is left out with a warning; the client image builds. |
+| **Optional client tool mismatched** (Xray, wstunnel, TrustTunnel client, awg-tools, lantern-box in `Dockerfile.client`) | That tool is left out with a warning; the client image builds. |
 
 The one exception is the **bootstrap** image: it makes the keys every service
 needs, so a mismatch on its sing-box download stops `moav bootstrap`, with the
@@ -118,14 +118,16 @@ scripts/update-checksums.sh --check --env .env   # which versions in a server's 
 `Dockerfile.lantern` downloads `lantern-box_<version>_linux_<arch>.tar.gz` from
 the [getlantern/lantern-box](https://github.com/getlantern/lantern-box/releases)
 release for `LANTERN_VERSION` and checks it against
-`dockerfiles/checksums/lantern-box.sha256`, the same way as sing-box. The pin
-file carries `linux_amd64` and `linux_arm64` for the image, and `darwin_amd64`
+`dockerfiles/checksums/lantern-box.sha256`, the same way as sing-box.
+`Dockerfile.client` fetches the same asset against the same pins, as an optional
+tool: `moav test` drives a user's `lantern.json` with it. The pin
+file carries `linux_amd64` and `linux_arm64` for the images, and `darwin_amd64`
 and `darwin_arm64` for `tests/lantern-infra-test.sh`,
 `tests/lantern-provision-test.sh` and `tests/lantern-monitoring-test.sh`, which
 run the real binary on a developer's machine.
 
-To refresh it: change `LANTERN_VERSION` in `.env.example`, `docker-compose.yml`
-and `Dockerfile.lantern`, run `scripts/update-checksums.sh`, and compare the new
+To refresh it: change `LANTERN_VERSION` in `.env.example`, `docker-compose.yml`,
+`Dockerfile.lantern` and `Dockerfile.client`, run `scripts/update-checksums.sh`, and compare the new
 lines with the release's own `lantern-box_<version>_checksums.txt`. Then run
 `bash tests/lantern-infra-test.sh`: it renders MoaV's server config and has the
 new binary check it, which is what catches a release that renamed or dropped an
