@@ -173,8 +173,8 @@ jobs:
           # All five, by name. ALGeneva is opt-in (it has no TLS, so an empty
           # LANTERN_PROTOCOLS leaves it out); e2e names it so the gate still
           # covers every protocol the bearer can serve.
-          sed -i "s|^LANTERN_PROTOCOLS=.*|LANTERN_PROTOCOLS=shadowsocks samizdat reflex hysteria2 algeneva|" .env
-          grep -qx 'LANTERN_PROTOCOLS=shadowsocks samizdat reflex hysteria2 algeneva' .env \
+          sed -i "s|^LANTERN_PROTOCOLS=.*|LANTERN_PROTOCOLS=\"shadowsocks samizdat reflex hysteria2 algeneva\"|" .env
+          grep -qx 'LANTERN_PROTOCOLS="shadowsocks samizdat reflex hysteria2 algeneva"' .env \
             || { echo "::error::could not select all five Lantern protocols: .env.example has no LANTERN_PROTOCOLS line"; exit 1; }
           if [ "$E2E_DOMAINLESS_ONLY" = "true" ]; then
             # LAST, after every ENABLE_* edit above. `bootstrap --yes` starts the
@@ -872,8 +872,8 @@ jobs:
           # Lantern needs no domain: all five of its protocols run here too.
           # ALGeneva is opt-in, so name all five (an empty value serves four).
           sed -i "s|^ENABLE_LANTERN=.*|ENABLE_LANTERN=true|" .env
-          sed -i "s|^LANTERN_PROTOCOLS=.*|LANTERN_PROTOCOLS=shadowsocks samizdat reflex hysteria2 algeneva|" .env
-          grep -qx 'LANTERN_PROTOCOLS=shadowsocks samizdat reflex hysteria2 algeneva' .env \
+          sed -i "s|^LANTERN_PROTOCOLS=.*|LANTERN_PROTOCOLS=\"shadowsocks samizdat reflex hysteria2 algeneva\"|" .env
+          grep -qx 'LANTERN_PROTOCOLS="shadowsocks samizdat reflex hysteria2 algeneva"' .env \
             || { echo "::error::could not select all five Lantern protocols: .env.example has no LANTERN_PROTOCOLS line"; exit 1; }
           # LAST, after every ENABLE_* edit: `all` would have bootstrap start
           # trusttunnel + dns-router with nothing to serve (see Prepare .env).
