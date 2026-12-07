@@ -311,7 +311,10 @@ live in CI, add a userspace impl to `Dockerfile.client` and set
 ### Lantern: all five protocols live, then revoke
 
 Lantern is off by default (`ENABLE_LANTERN=false` in `.env.example`). The
-workflow turns it on in every pass, the way it does Snell. It needs no domain
+workflow turns it on in every pass, the way it does Snell. It also sets
+`LANTERN_PROTOCOLS` to all five by name: ALGeneva is opt-in (it has no TLS, so
+an empty `LANTERN_PROTOCOLS` serves the other four), and without that line the
+gate would fail on `lantern-algeneva`. It needs no domain
 and no certificate, so **`domainless_only` exercises all of it without touching
 Let's Encrypt** and can be repeated freely:
 

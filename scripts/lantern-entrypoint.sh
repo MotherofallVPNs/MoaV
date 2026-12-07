@@ -48,7 +48,11 @@ ENABLE_LANTERN="${ENABLE_LANTERN:-false}"
 # TODO: the client-only protocols: the Outline smart dialer (outbound only)
 #   and AmneziaWG (an endpoint, needs keys and a tun).
 LANTERN_ALL_PROTOCOLS="shadowsocks samizdat reflex hysteria2 algeneva"
-LANTERN_PROTOCOLS="${LANTERN_PROTOCOLS:-$LANTERN_ALL_PROTOCOLS}"
+# What an empty LANTERN_PROTOCOLS serves. ALGeneva is left out: it has no TLS,
+# so the user name, that user's password and every destination host cross the
+# network in clear text. It is served only when LANTERN_PROTOCOLS names it.
+LANTERN_DEFAULT_PROTOCOLS="shadowsocks samizdat reflex hysteria2"
+LANTERN_PROTOCOLS="${LANTERN_PROTOCOLS:-$LANTERN_DEFAULT_PROTOCOLS}"
 LANTERN_LOG_LEVEL="${LANTERN_LOG_LEVEL:-warn}"
 LANTERN_MASQUERADE_HOST="${LANTERN_MASQUERADE_HOST:-}"
 PORT_LANTERN="${PORT_LANTERN:-8446}"

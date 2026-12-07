@@ -254,6 +254,24 @@ for p in $PROTOCOLS; do protocol_port "$p" >/dev/null || all_known=0; done
 [ "$(grep -E '^LANTERN_ALL_PROTOCOLS=' "$ENTRY")" = "LANTERN_ALL_PROTOCOLS=\"$PROTOCOLS\"" ] \
     && [ "$(grep -E '^LANTERN_ALL_PROTOCOLS=' "$LIB")" = "LANTERN_ALL_PROTOCOLS=\"$PROTOCOLS\"" ] \
     && ok "LANTERN_ALL_PROTOCOLS is the five served protocols (entrypoint and library)" || bad "LANTERN_ALL_PROTOCOLS differs from this test's list"
+# The default set: what an empty LANTERN_PROTOCOLS serves. ALGeneva has no TLS
+# (user name, password and destination hosts in clear text), so it is opt-in:
+# known and accepted when named, never served by default.
+DEFAULT_PROTOCOLS="shadowsocks samizdat reflex hysteria2"
+[ "$(grep -E '^LANTERN_DEFAULT_PROTOCOLS=' "$ENTRY")" = "LANTERN_DEFAULT_PROTOCOLS=\"$DEFAULT_PROTOCOLS\"" ] \
+    && [ "$(grep -E '^LANTERN_DEFAULT_PROTOCOLS=' "$LIB")" = "LANTERN_DEFAULT_PROTOCOLS=\"$DEFAULT_PROTOCOLS\"" ] \
+    && ok "LANTERN_DEFAULT_PROTOCOLS is the four TLS/encrypted protocols, without algeneva (entrypoint and library)" \
+    || bad "LANTERN_DEFAULT_PROTOCOLS is not exactly: $DEFAULT_PROTOCOLS"
+grep -qxF 'LANTERN_PROTOCOLS="${LANTERN_PROTOCOLS:-$LANTERN_DEFAULT_PROTOCOLS}"' "$ENTRY" \
+    && grep -qF 'local want=" ${LANTERN_PROTOCOLS:-$LANTERN_DEFAULT_PROTOCOLS} "' "$LIB" \
+    && ! grep -qF -- ':-$LANTERN_ALL_PROTOCOLS' "$ENTRY" "$LIB" \
+    && ok "an empty LANTERN_PROTOCOLS falls back to the default set, not to every protocol (entrypoint and library)" \
+    || bad "an empty LANTERN_PROTOCOLS does not fall back to LANTERN_DEFAULT_PROTOCOLS"
+[ "$(unset LANTERN_PROTOCOLS; lantern_protocols)" = "$DEFAULT_PROTOCOLS" ] && [ "$(LANTERN_PROTOCOLS="" lantern_protocols)" = "$DEFAULT_PROTOCOLS" ] \
+    && ok "empty LANTERN_PROTOCOLS selects exactly: $DEFAULT_PROTOCOLS (no algeneva)" \
+    || bad "empty LANTERN_PROTOCOLS selects: $(unset LANTERN_PROTOCOLS; lantern_protocols)"
+[ "$(LANTERN_PROTOCOLS="$PROTOCOLS" lantern_protocols)" = "$PROTOCOLS" ] && [ "$(LANTERN_PROTOCOLS="algeneva" lantern_protocols)" = "algeneva" ] \
+    && ok "algeneva is still served when LANTERN_PROTOCOLS names it (opt-in)" || bad "naming algeneva in LANTERN_PROTOCOLS does not select it"
 
 # Server keys: minted once, kept, parsed (never sourced).
 KEYS_FILE="$TMP/keys.env"
@@ -325,7 +343,8 @@ refuses() {   # <label> <message> <VAR=value...>
 }
 refuses "an unknown protocol in LANTERN_PROTOCOLS is an error" "unknown protocol 'water'" "LANTERN_PROTOCOLS=samizdat water"
 refuses "an out-of-range port is an error" "invalid port '70000'" PORT_LANTERN_REFLEX=70000
-refuses "two protocols on one port is an error" "port 8446 is set for two Lantern protocols" PORT_LANTERN_ALGENEVA=8446
+refuses "two protocols on one port is an error" "port 8446 is set for two Lantern protocols" "LANTERN_PROTOCOLS=$PROTOCOLS" PORT_LANTERN_ALGENEVA=8446
+refuses "two default protocols on one port is an error (LANTERN_PROTOCOLS empty)" "port 8446 is set for two Lantern protocols" LANTERN_PROTOCOLS= PORT_LANTERN_REFLEX=8446
 refuses "a cover site that is not a bare host name is an error" "must be a bare host name" "LANTERN_MASQUERADE_HOST=https://example.com/x"
 refuses "an invalid log level is an error" "invalid LANTERN_LOG_LEVEL" LANTERN_LOG_LEVEL=chatty
 

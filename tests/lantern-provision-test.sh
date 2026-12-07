@@ -125,6 +125,13 @@ awk '$0 == "  client:" {c = 1; next} c && /^  [a-zA-Z0-9_-]+:$/ {exit} c' "$ROOT
 [ "$(grep -cF 'sed -i "s|^ENABLE_LANTERN=.*|ENABLE_LANTERN=true|" .env' "$E2E")" = 2 ] \
     && ok "e2e.yml enables Lantern in the main .env and in the domainless pass" \
     || bad "e2e.yml does not set ENABLE_LANTERN=true in both of its .env preparations"
+[ "$(grep -cF 'sed -i "s|^LANTERN_PROTOCOLS=.*|LANTERN_PROTOCOLS='"$PROTOCOLS"'|" .env' "$E2E")" = 2 ] \
+    && [ "$(grep -cF "grep -qx 'LANTERN_PROTOCOLS=$PROTOCOLS' .env" "$E2E")" = 2 ] \
+    && ok "e2e.yml names all five protocols in LANTERN_PROTOCOLS, in both .env preparations (algeneva is not in the default set)" \
+    || bad "e2e.yml does not set LANTERN_PROTOCOLS to all five in both of its .env preparations: the gate would lose algeneva"
+grep -qxF 'LANTERN_PROTOCOLS=' "$ROOT/.env.example" \
+    && ok ".env.example ships LANTERN_PROTOCOLS empty (the default set) on a line e2e.yml can rewrite" \
+    || bad ".env.example has no empty LANTERN_PROTOCOLS= line"
 check "e2e.yml requires all five protocols live, in the main pass and the domainless pass" \
     sh -c "grep -qF 'e2e-lantern-assert.sh pass e2e-results.json' '$E2E' && grep -qF 'e2e-lantern-assert.sh pass e2e-domainless.json' '$E2E'"
 check "e2e.yml revokes a working user and requires all five to refuse them, with an unrevoked user as control" \
@@ -216,7 +223,11 @@ counts() { jq -c '[.inbounds[] | (.users // .short_ids // .auth_tokens) | length
 
 D="$TMP/cfg"; mkdir -p "$D"
 export LANTERN_CONFIG_DIR="$D" SERVER_IP=203.0.113.9
-unset LANTERN_PROTOCOLS LANTERN_MASQUERADE_HOST LANTERN_ALGENEVA_STRATEGY SERVER_IPV6 REALITY_TARGET
+unset LANTERN_MASQUERADE_HOST LANTERN_ALGENEVA_STRATEGY SERVER_IPV6 REALITY_TARGET
+# All five, by name: ALGeneva is not in the default set (asserted in section 4
+# and at the end of section 7), and this suite covers every protocol the
+# bearer can serve.
+export LANTERN_PROTOCOLS="$PROTOCOLS"
 PORT_LANTERN=8446 PORT_LANTERN_SAMIZDAT=8447 PORT_LANTERN_REFLEX=8448 PORT_LANTERN_HYSTERIA2=8449 PORT_LANTERN_ALGENEVA=8450
 export LANTERN_MASQUERADE_HOST=dl.google.com
 
@@ -398,6 +409,29 @@ cmp -s "$C" "$TMP/alice2.json" && ok "regen: the client config renders byte-iden
 [ "$(LANTERN_PROTOCOLS="samizdat hysteria2" lantern_client_config alice 2>/dev/null | jq -c '[.outbounds[] | select(.type == "urltest" or .type == "selector") | .outbounds]')" \
     = '[["auto","samizdat","hysteria2"],["samizdat","hysteria2"]]' ] \
     && ok "LANTERN_PROTOCOLS: the client races exactly the protocols the server serves" || bad "the client config ignores LANTERN_PROTOCOLS"
+# The default set. ALGeneva has no TLS: the user name, that user's password and
+# every destination host cross the network in clear text, and the urltest group
+# probes each member on start and on every interval. So an empty
+# LANTERN_PROTOCOLS must give exactly the other four, with no ALGeneva
+# outbound and no ALGeneva credential in the bundle.
+DEFAULT_PROTOCOLS="shadowsocks samizdat reflex hysteria2"
+for how in unset empty; do
+    (
+        if [ "$how" = unset ]; then unset LANTERN_PROTOCOLS; else export LANTERN_PROTOCOLS=""; fi
+        lantern_user_creds alice
+        [ "$(lantern_protocols)" = "$DEFAULT_PROTOCOLS" ] || exit 1
+        lantern_client_config alice > "$TMP/default-$how.json" 2>/dev/null || exit 1
+        [ "$(jq -r '.outbounds[] | select(.type == "urltest") | .outbounds | join(" ")' "$TMP/default-$how.json")" = "$DEFAULT_PROTOCOLS" ] || exit 1
+        [ "$(jq -r '.outbounds[] | select(.type == "selector") | .outbounds | join(" ")' "$TMP/default-$how.json")" = "auto $DEFAULT_PROTOCOLS" ] || exit 1
+        [ "$(jq -c '[.outbounds[] | [.type, .tag]]' "$TMP/default-$how.json")" \
+            = '[["selector","select"],["urltest","auto"],["shadowsocks","shadowsocks"],["samizdat","samizdat"],["reflex","reflex"],["hysteria2x","hysteria2"],["direct","direct"]]' ] || exit 1
+        ! grep -qi 'algeneva' "$TMP/default-$how.json" || exit 1
+        ! grep -qF -- "$LANTERN_U_ALGENEVA_PASSWORD" "$TMP/default-$how.json" || exit 1
+    ) && ok "default set (LANTERN_PROTOCOLS $how): the client races exactly '$DEFAULT_PROTOCOLS', no algeneva outbound or credential" \
+      || bad "default set (LANTERN_PROTOCOLS $how): the client config is not exactly '$DEFAULT_PROTOCOLS': $(jq -c '[.outbounds[].tag]' "$TMP/default-$how.json" 2>/dev/null)"
+done
+[ "$(LANTERN_PROTOCOLS="$DEFAULT_PROTOCOLS algeneva" lantern_client_config alice 2>/dev/null | jq -r '.outbounds[] | select(.type == "urltest") | .outbounds | join(" ")')" = "$PROTOCOLS" ] \
+    && ok "opt-in: naming algeneva in LANTERN_PROTOCOLS puts it back in the client config" || bad "algeneva cannot be opted into"
 [ "$(PORT_LANTERN_REFLEX=9001 lantern_client_config alice 2>/dev/null | jq -r '.outbounds[] | select(.tag == "reflex") | .server_port')" = 9001 ] \
     && ok "PORT_LANTERN_*: the client follows a moved port" || bad "the client config ignores PORT_LANTERN_REFLEX"
 [ "$(LANTERN_ALGENEVA_STRATEGY='[HTTP:method:*]-insert{%20:start:value:2}-|' lantern_client_config alice 2>/dev/null | jq -r '.outbounds[] | select(.tag == "algeneva") | .strategy')" \
@@ -681,6 +715,25 @@ print(" ".join(str(s.getsockname()[1]) for s in socks))' "$1"
     rm -f "$E/exec.args"
     run_entry && [ -s "$E/exec.args" ] && [ "$(counts "$E/run/config.json")" = '[1,1,1,1,1]' ] \
         && ok "entrypoint: a corrupt roster still starts, on the bootstrap credential only" || bad "entrypoint: a corrupt roster stops or opens the bearer"
+    # The default set, end to end: with LANTERN_PROTOCOLS empty the entrypoint
+    # renders, validates and would run exactly the four protocols. There is no
+    # ALGeneva inbound to accept a clear-text credential.
+    echo '{}' > "$E/config/users.json"
+    ( LANTERN_CONFIG_DIR="$E/config"; lantern_add_user carol ) >/dev/null 2>&1
+    rm -f "$E/exec.args"
+    ( export LANTERN_PROTOCOLS=""; run_entry ) && [ -s "$E/exec.args" ] \
+        && [ "$(jq -c '[.inbounds[].tag]' "$E/run/config.json")" = '["shadowsocks-in","samizdat-in","reflex-in","hysteria2-in"]' ] \
+        && [ "$(jq -c '[.inbounds[].tag]' "$E/config/config.json")" = '["shadowsocks-in","samizdat-in","reflex-in","hysteria2-in"]' ] \
+        && [ "$(counts "$E/run/config.json")" = '[2,2,2,2]' ] \
+        && ! grep -qi 'algeneva' "$E/run/config.json" "$E/log" \
+        && ok "entrypoint: an empty LANTERN_PROTOCOLS serves exactly shadowsocks samizdat reflex hysteria2 (no algeneva inbound)" \
+        || { bad "entrypoint: the default set is not the four protocols: $(jq -c '[.inbounds[].tag]' "$E/run/config.json" 2>/dev/null)"; sed 's/^/        /' "$E/log"; }
+    rm -f "$E/exec.args"
+    ( export LANTERN_PROTOCOLS="$DEFAULT_PROTOCOLS algeneva"; run_entry ) && [ -s "$E/exec.args" ] \
+        && [ "$(jq -c '[.inbounds[].tag]' "$E/run/config.json")" = '["shadowsocks-in","samizdat-in","reflex-in","hysteria2-in","algeneva-in"]' ] \
+        && [ "$(in_config "$E/run/config.json" carol)" = "1 1 1 1 1" ] \
+        && ok "entrypoint: naming algeneva in LANTERN_PROTOCOLS serves all five again (opt-in)" \
+        || bad "entrypoint: algeneva is not served when LANTERN_PROTOCOLS names it"
 
     # --- 8. `moav test` drives the bundle (tests/client-test.sh) -------------------------------
     # What the e2e workflow gates on, here against the loopback server: the
