@@ -175,6 +175,11 @@ sets `INITIAL_USERS=1` + `DEFAULT_PROFILES=all` (`INITIAL_USERS` is a **count**,
 not a name; the run then adds a named `e2e-test` user to also exercise
 `moav user add`).
 
+A domainless pass saves the enabled profile set instead of `all`
+(`tests/e2e-enabled-profiles.sh`). `moav bootstrap --yes` starts the saved
+profiles as they are, and the compose profile `all` holds trusttunnel and
+dns-router whatever `ENABLE_*` says; without a domain both crash-loop.
+
 ---
 
 ## 3. Run it
@@ -222,7 +227,9 @@ git clone https://github.com/MotherofallVPNs/moav && cd moav
 cp .env.example .env
 # edit .env: set DOMAIN, ACME_EMAIL, ADMIN_PASSWORD, SERVER_IP,
 #            INITIAL_USERS=1, DEFAULT_PROFILES=all
-#            (leave DOMAIN empty to reproduce a domainless run — no cert)
+#            (leave DOMAIN empty to reproduce a domainless run — no cert; then
+#            also turn off the domain-only protocols as the workflow does and
+#            run `bash tests/e2e-enabled-profiles.sh` instead of saving `all`)
 #            ENABLE_SNELL=true and ENABLE_LANTERN=true (off by default; the
 #            workflow turns both on)
 

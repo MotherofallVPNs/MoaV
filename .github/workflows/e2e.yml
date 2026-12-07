@@ -169,6 +169,14 @@ jobs:
           sed -i "s|^ENABLE_LANTERN=.*|ENABLE_LANTERN=true|" .env
           grep -qx 'ENABLE_LANTERN=true' .env \
             || { echo "::error::could not enable Lantern: .env.example has no ENABLE_LANTERN line"; exit 1; }
+          if [ "$E2E_DOMAINLESS_ONLY" = "true" ]; then
+            # LAST, after every ENABLE_* edit above. `bootstrap --yes` starts the
+            # saved DEFAULT_PROFILES as they are, and the compose profile `all`
+            # holds trusttunnel + dns-router whatever ENABLE_* says, so both came
+            # up with nothing to serve and crash-looped. Save the enabled set
+            # instead, as `moav domainless` and the installer do.
+            bash tests/e2e-enabled-profiles.sh .env
+          fi
 
       - name: Build images
         run: ./moav.sh build
@@ -850,6 +858,9 @@ jobs:
           sed -i "s|^ENABLE_SNELL=.*|ENABLE_SNELL=true|" .env
           # Lantern needs no domain: all five of its protocols run here too.
           sed -i "s|^ENABLE_LANTERN=.*|ENABLE_LANTERN=true|" .env
+          # LAST, after every ENABLE_* edit: `all` would have bootstrap start
+          # trusttunnel + dns-router with nothing to serve (see Prepare .env).
+          bash tests/e2e-enabled-profiles.sh .env
 
           echo "== domainless: bootstrap -> start -> user add -> test =="
           ./moav.sh bootstrap --yes
