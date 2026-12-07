@@ -463,6 +463,31 @@ for lang in en fa; do
 done
 grep -q 'فقط با کلاینت lantern-box کار می‌کنه' "$guide" && ok "guide (fa): the lantern-box requirement is stated in Persian" \
     || bad "the Persian section does not state the lantern-box requirement"
+# The command a user copies must not phone home. lantern-box fetches GeoIP
+# databases from a Lantern-run host on every start unless both URLs are empty,
+# and the bundle has no use for them: lantern.json has no geo rule, and no
+# database is shipped. So every copy of the run command carries both flags.
+geo_cmd='lantern-box run --config lantern.json --geo-city-url "" --geo-isp-url ""'
+for doc in "$guide" "$ROOT/README.md"; do
+    all="$(grep -oF 'lantern-box run --config lantern.json' "$doc" | wc -l | tr -d ' ')"
+    with="$(grep -oF -- "$geo_cmd" "$doc" | wc -l | tr -d ' ')"
+    [ "$all" -ge 1 ] && [ "$all" = "$with" ] \
+        && ok "${doc##*/}: every lantern-box run command carries --geo-city-url \"\" --geo-isp-url \"\" ($with of $all)" \
+        || bad "${doc##*/}: $with of $all lantern-box run commands carry the GeoIP flags"
+done
+for lang in en fa; do
+    section="$(sed -n "/id=\"lantern-$lang\"/,/<!-- Telegram MTProxy -->/p" "$guide")"
+    grep -qF -- "$geo_cmd" <<<"$section" && grep -q 'GeoIP' <<<"$section" \
+        && ok "guide ($lang): the run command has the GeoIP flags and a note on why" \
+        || bad "the $lang guide section does not carry or explain the GeoIP flags"
+done
+grep -qF -- '--geo-city-url ""' "$ROOT/tests/client-test.sh" && grep -qF -- '--geo-isp-url ""' "$ROOT/tests/client-test.sh" \
+    && ok "moav test starts its lantern-box client with the same GeoIP flags" || bad "client-test.sh runs lantern-box without the GeoIP flags"
+! grep -qiE 'geoip|geosite|rule_set' "$C" \
+    && ok "the client config has no geo rule (nothing is lost by not downloading the databases)" \
+    || bad "lantern.json has a geo rule: the documented run command would break it"
+[ -z "$(find "$B" -iname '*.mmdb*' -o -iname '*geoip*' -o -iname '*geolite*')" ] \
+    && ok "bundle: no GeoIP database is shipped" || bad "a GeoIP database was written into the bundle"
 
 # --- 5. the real lantern-box binary ------------------------------------------------------
 ver="$(get_env_val LANTERN_VERSION "$ROOT/.env.example")"

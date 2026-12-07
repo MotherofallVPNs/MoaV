@@ -1306,7 +1306,7 @@
                     <h4>How to connect</h4>
                     <ol>
                         <li>Download lantern-box for Linux or macOS from the <a href="https://github.com/getlantern/lantern-box/releases" target="_blank">lantern-box releases page</a></li>
-                        <li>Put <code>lantern.json</code> next to it and run <code>lantern-box run --config lantern.json</code></li>
+                        <li>Put <code>lantern.json</code> next to it and run <code>lantern-box run --config lantern.json --geo-city-url "" --geo-isp-url ""</code><br><span style="color: var(--text-muted); font-size: 12px;">Keep the two <code>--geo-…-url ""</code> flags: they stop lantern-box fetching GeoIP databases from a Lantern-run host on every start, a request that shows that host and the network you are running lantern-box. This config does no geo-routing, so nothing is lost.</span></li>
                         <li>Set your browser or system proxy to SOCKS5 or HTTP at <code>127.0.0.1:1080</code></li>
                     </ol>
                 </div>
@@ -2295,7 +2295,7 @@
                     <h4>نحوه اتصال</h4>
                     <ol>
                         <li>lantern-box رو برای لینوکس یا مک از <a href="https://github.com/getlantern/lantern-box/releases" target="_blank">صفحهٔ دانلود lantern-box</a> بگیرید</li>
-                        <li>فایل <code>lantern.json</code> رو کنارش بذارید و این دستور رو اجرا کنید: <code dir="ltr">lantern-box run --config lantern.json</code></li>
+                        <li>فایل <code>lantern.json</code> رو کنارش بذارید و این دستور رو اجرا کنید: <code dir="ltr">lantern-box run --config lantern.json --geo-city-url "" --geo-isp-url ""</code><br><span style="color: var(--text-muted); font-size: 12px;">دو گزینهٔ <code dir="ltr">--geo-city-url ""</code> و <code dir="ltr">--geo-isp-url ""</code> رو حذف نکنید: نمی‌ذارن lantern-box هر بار موقع اجرا پایگاه‌دادهٔ GeoIP رو از سرورهای Lantern دانلود کنه. اون دانلود هم به Lantern و هم به شبکه نشون می‌ده که دارید lantern-box اجرا می‌کنید. این کانفیگ مسیریابی جغرافیایی نداره، پس چیزی از دست نمی‌ره.</span></li>
                         <li>پروکسی مرورگر یا سیستم رو از نوع SOCKS5 یا HTTP روی <code dir="ltr">127.0.0.1:1080</code> بذارید</li>
                     </ol>
                 </div>
