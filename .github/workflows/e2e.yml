@@ -264,6 +264,16 @@ jobs:
           # the post-run chown below) so revoke can actually scrub it.
           sudo chown -R "$(id -u):$(id -g)" outputs/bundles/e2e-test state/users/e2e-test 2>/dev/null || true
           ./moav.sh user revoke e2e-test 2>/dev/null || true
+          # Belt-and-suspenders: the chown can be a no-op when this runner has no
+          # passwordless sudo, in which case revoke still aborts mid-cleanup under
+          # `set -e` and the bundle survives. revoke has already scrubbed every
+          # service config by this point ([1/4]..[4/4] run before the file
+          # cleanup), so the only thing left to clear is the dir `user add`'s
+          # existence guard looks at. Remove it unconditionally — try as the
+          # runner first, fall back to sudo for root-owned leftovers — so
+          # provisioning always starts from a clean slate.
+          rm -rf outputs/bundles/e2e-test state/users/e2e-test 2>/dev/null \
+            || sudo rm -rf outputs/bundles/e2e-test state/users/e2e-test 2>/dev/null || true
           ./moav.sh user add e2e-test
           test -d outputs/bundles/e2e-test \
             || { echo "::error::user add did not produce outputs/bundles/e2e-test"; exit 1; }
