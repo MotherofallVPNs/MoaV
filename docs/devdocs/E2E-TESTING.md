@@ -312,6 +312,10 @@ Let's Encrypt** and can be repeated freely:
 gh workflow run e2e.yml -R MotherofallVPNs/MoaV --ref <branch> -f domainless_only=true
 ```
 
+The default tier (the same command without `-f domainless_only=true`) runs the
+same Lantern checks in domain mode. It reuses the preserved certificate, so it
+spends no issuance either.
+
 What a green run proves, against the real `lantern` container on its published
 ports (8446 to 8450):
 
