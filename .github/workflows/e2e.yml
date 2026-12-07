@@ -257,6 +257,12 @@ jobs:
           # A previous run may have left the user behind (state is preserved for
           # cert reuse; re-bootstrap even regenerates its bundle). Revoke first
           # so `user add` runs cleanly — this also exercises the revoke path.
+          # The leftover bundle/state can be root-owned (written inside the
+          # container), which makes revoke's host-side `rm -rf` fail under
+          # `set -e` and leave the dir behind, so `user add` then refuses with
+          # "already exists". De-root-own any stale copy first (same remedy as
+          # the post-run chown below) so revoke can actually scrub it.
+          sudo chown -R "$(id -u):$(id -g)" outputs/bundles/e2e-test state/users/e2e-test 2>/dev/null || true
           ./moav.sh user revoke e2e-test 2>/dev/null || true
           ./moav.sh user add e2e-test
           test -d outputs/bundles/e2e-test \
