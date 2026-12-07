@@ -5,7 +5,7 @@
 # Build: docker build -f dockerfiles/Dockerfile.node-exporter -t moav-node-exporter:local .
 # =============================================================================
 
-FROM alpine:3.24
+FROM alpine:3.25
 
 ARG NODE_EXPORTER_VERSION=1.13.1
 # Set by BuildKit to the build platform; no default, or an arm64 host would get amd64.
