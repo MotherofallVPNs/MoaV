@@ -2354,6 +2354,263 @@ test_snell() {
     fi
 }
 
+# Test Lantern (the lantern-box bearer). The bundle's lantern.json races its
+# protocols (Shadowsocks-2022, Samizdat, Reflex, Hysteria2X, ALGeneva) behind a
+# urltest group, which on its own would exercise only the fastest of them. So
+# one lantern-box client runs the bundle's own outbounds, each behind a local
+# proxy that can reach nothing else (results lantern-<protocol>), and the group
+# as shipped behind one more. The group's result (lantern) also needs it to
+# keep passing traffic with every protocol but one taken away.
+# Only lantern-box loads this file: sing-box has no samizdat, reflex, algeneva
+# or hysteria2x outbound. Nothing from the bundle is printed, not even with -v:
+# it holds the user's credentials and a private key.
+LANTERN_BOX_BIN="${LANTERN_BOX_BIN:-lantern-box}"
+LANTERN_TEST_PROTOCOLS="shadowsocks samizdat reflex hysteria2 algeneva"
+LANTERN_SOCKS_BASE=10810   # the group; each protocol takes the next port up
+LANTERN_PID=""
+
+lantern_label() {
+    case "$1" in
+        shadowsocks) echo "Shadowsocks-2022" ;;
+        samizdat)    echo "Samizdat" ;;
+        reflex)      echo "Reflex" ;;
+        hysteria2)   echo "Hysteria2X" ;;
+        algeneva)    echo "ALGeneva" ;;
+        *)           echo "$1" ;;
+    esac
+}
+
+# The local port of a protocol's own proxy.
+lantern_local_port() {
+    case "$1" in
+        shadowsocks) echo $((LANTERN_SOCKS_BASE + 1)) ;;
+        samizdat)    echo $((LANTERN_SOCKS_BASE + 2)) ;;
+        reflex)      echo $((LANTERN_SOCKS_BASE + 3)) ;;
+        hysteria2)   echo $((LANTERN_SOCKS_BASE + 4)) ;;
+        algeneva)    echo $((LANTERN_SOCKS_BASE + 5)) ;;
+        *)           return 1 ;;
+    esac
+}
+
+# Record one status and detail for the group and for every protocol in $3.
+lantern_set_all() { # <status> <detail> <protocols>
+    local p
+    RESULTS[lantern]="$1"; DETAILS[lantern]="$2"
+    for p in $3; do
+        RESULTS[lantern-$p]="$1"; DETAILS[lantern-$p]="$2"
+    done
+}
+
+# Write the test client config for the bundle config $1: its outbounds and its
+# group as they are, a local proxy on the group and one per protocol in $2,
+# routed to that protocol alone. The bundle sends private destinations direct;
+# that rule is dropped, so no test request has a way around the tunnel.
+# With $4, every protocol but that one is pointed at a closed local port, which
+# is what a blocked protocol looks like to the group.
+lantern_test_config() { # <bundle config> <protocols> <out> [only]
+    LANTERN_T_PROTOCOLS="$2" LANTERN_T_ONLY="${4:-}" jq --argjson base "$LANTERN_SOCKS_BASE" '
+        (env.LANTERN_T_PROTOCOLS | split(" ") | map(select(length > 0))) as $tags
+        | {shadowsocks: 1, samizdat: 2, reflex: 3, hysteria2: 4, algeneva: 5} as $slot
+        | env.LANTERN_T_ONLY as $only
+        | .outbounds |= map(if .server and $only != "" and .tag != $only
+                            then .server = "127.0.0.1" | .server_port = 9 else . end)
+        | .inbounds = ([{type: "mixed", tag: "lantern-in", listen: "127.0.0.1", listen_port: $base}]
+                       + [$tags[] | {type: "mixed", tag: (. + "-in"), listen: "127.0.0.1", listen_port: ($base + $slot[.])}])
+        | .route.rules = ([.route.rules[] | select(has("ip_is_private") | not)]
+                          + [$tags[] | {inbound: [. + "-in"], outbound: .}])
+    ' "$1" > "$3" 2>/dev/null
+}
+
+# Start lantern-box on the config $1, logging to $2; its PID goes to
+# LANTERN_PID. Returns once the group's local proxy listens. lantern-box keeps
+# a crash.log beside its config, so it runs from that directory, and the GeoIP
+# databases it would fetch from a Lantern-run host on start are switched off,
+# as on the server.
+lantern_start() { # <config> <log>
+    ( cd "$(dirname "$1")" && exec "$LANTERN_BOX_BIN" run --config "$1" --geo-city-url "" --geo-isp-url "" ) >"$2" 2>&1 &
+    LANTERN_PID=$!
+    for _ in $(seq 1 75); do
+        (exec 3<>"/dev/tcp/127.0.0.1/$LANTERN_SOCKS_BASE") 2>/dev/null && return 0
+        kill -0 "$LANTERN_PID" 2>/dev/null || return 1
+        sleep 0.2
+    done
+    return 1
+}
+
+lantern_stop() {
+    [[ -n "$LANTERN_PID" ]] || return 0
+    kill "$LANTERN_PID" 2>/dev/null || true
+    wait "$LANTERN_PID" 2>/dev/null || true
+    LANTERN_PID=""
+}
+
+# One request through the local proxy on port $1, tried $2 times (3): the first
+# dial can race lantern-box's own start, and right after `moav user add` or
+# `revoke` the server is restarting (lantern-box has no reload). Prints the
+# exit IP when it learns one.
+lantern_probe() { # <port> [tries]
+    for _ in $(seq 1 "${2:-3}"); do
+        if curl -sf -4 --socks5 "127.0.0.1:$1" --max-time "$TEST_TIMEOUT" "$TEST_URL" >/dev/null 2>&1; then
+            curl -sf -4 --socks5 "127.0.0.1:$1" --max-time "$TEST_TIMEOUT" https://api.ipify.org 2>/dev/null || \
+                curl -sf -4 --socks5 "127.0.0.1:$1" --max-time "$TEST_TIMEOUT" https://ifconfig.me 2>/dev/null || true
+            return 0
+        fi
+        sleep 2
+    done
+    return 1
+}
+
+# The last thing lantern-box logged about the protocol $3, for a failure
+# detail: one line, without its colour codes (control characters would break
+# the JSON output) and its timestamp. Every credential of the bundle $2 is
+# taken out first: this ends up in CI logs, and a secret must never reach it.
+lantern_log_excerpt() { # <log> <bundle config> <protocol>
+    local text secret
+    text=$(grep -i "$3" "$1" 2>/dev/null | grep -i "error\|fail\|unreachable\|timeout\|refused\|denied\|reject" | tail -1 \
+           | sed -e $'s/\033\\[[0-9;]*m//g' -e 's/^[+-][0-9]\{4\} [0-9-]* [0-9:]* //' | tr -d '\000-\037' | cut -c1-240 || true)
+    [[ -n "$text" ]] || return 0
+    while IFS= read -r secret; do
+        text="${text//"$secret"/[redacted]}"
+    done < <(jq -r '.outbounds[] | [.password, .short_id, .key_pem, .cert_pem]
+                    | map(select(type == "string")) | .[]
+                    | split("\n")[] | split(":")[] | select(length >= 8)' "$2" 2>/dev/null || true)
+    printf '%s' "$text"
+}
+
+test_lantern() {
+    log_info "Testing Lantern (lantern-box)..."
+
+    local config_file="$CONFIG_DIR/lantern.json" detail="" p
+
+    if [[ ! -f "$config_file" ]]; then
+        detail="No Lantern config in bundle (off by default)"
+        log_warn "$detail"
+        RESULTS[lantern]="skip"; DETAILS[lantern]="$detail"; return
+    fi
+    # `moav test` hands over the server's ENABLE_LANTERN: a bundle keeps its
+    # lantern.json after the bearer is switched off, and an idle bearer is not
+    # a failing one. Not set (run by hand): the file alone decides.
+    if [[ "${ENABLE_LANTERN:-true}" != "true" ]]; then
+        detail="Lantern config in bundle, but ENABLE_LANTERN is not true on this server"
+        log_warn "$detail"
+        RESULTS[lantern]="skip"; DETAILS[lantern]="$detail"; return
+    fi
+    if ! command -v "$LANTERN_BOX_BIN" >/dev/null 2>&1; then
+        detail="lantern-box binary not available in this environment"
+        log_warn "$detail"
+        RESULTS[lantern]="skip"; DETAILS[lantern]="$detail"; return
+    fi
+
+    # The protocols the bundle's urltest group races, in its order.
+    local protocols="" tags=""
+    tags=$(jq -r '[.outbounds[] | select(.type == "urltest") | .outbounds[]] | join(" ")' "$config_file" 2>/dev/null || true)
+    for p in $tags; do
+        case " $LANTERN_TEST_PROTOCOLS " in
+            *" $p "*) protocols="${protocols:+$protocols }$p" ;;
+        esac
+    done
+    if [[ -z "$protocols" ]]; then
+        detail="Bundle Lantern config is invalid (no urltest group over a known protocol)"
+        log_error "$detail"
+        RESULTS[lantern]="fail"; DETAILS[lantern]="$detail"; return
+    fi
+    log_debug "Lantern protocols in the bundle: $protocols"
+
+    local work="$TEMP_DIR/lantern" error_log="$TEMP_DIR/lantern-error.log"
+    mkdir -p "$work/all" "$work/one"
+    if ! lantern_test_config "$config_file" "$protocols" "$work/all/config.json" \
+        || ! jq empty "$work/all/config.json" 2>/dev/null; then
+        detail="Could not build a lantern-box test config from the bundle"
+        log_error "$detail"
+        lantern_set_all fail "$detail" "$protocols"; return
+    fi
+
+    if ! lantern_start "$work/all/config.json" "$error_log"; then
+        detail="lantern-box failed to start on the bundle config"
+        local start_error=""
+        start_error=$(lantern_log_excerpt "$error_log" "$config_file" "")
+        [[ -n "$start_error" ]] && detail="lantern-box error: $start_error"
+        log_error "$detail"
+        lantern_stop
+        lantern_set_all fail "$detail" "$protocols"; return
+    fi
+    log_debug "lantern-box started (PID: $LANTERN_PID), one local proxy per protocol from port $((LANTERN_SOCKS_BASE + 1))"
+
+    # Every protocol at once, and the group beside them: a protocol the server
+    # refuses answers nothing until curl gives up.
+    local pids="" pid
+    for p in $protocols; do
+        ( lantern_probe "$(lantern_local_port "$p")" > "$work/$p.exit" && : > "$work/$p.ok" ) &
+        pids="$pids $!"
+    done
+    ( lantern_probe "$LANTERN_SOCKS_BASE" >/dev/null && : > "$work/group.ok" ) &
+    pids="$pids $!"
+    for pid in $pids; do
+        wait "$pid" 2>/dev/null || true
+    done
+
+    local label="" exit_ip="" alive="" count=0
+    for p in $protocols; do
+        label=$(lantern_label "$p")
+        count=$((count+1))
+        if [[ -f "$work/$p.ok" ]]; then
+            alive="$p"
+            exit_ip=$(head -1 "$work/$p.exit" 2>/dev/null | tr -cd '0-9a-fA-F.:' || true)
+            if [[ -n "$exit_ip" ]]; then
+                log_success "Lantern $label connection successful (exit IP: $exit_ip)"
+                RESULTS[lantern-$p]="pass"; DETAILS[lantern-$p]="Connected via Lantern $label, exit IP: $exit_ip"
+            else
+                log_success "Lantern $label connection successful"
+                RESULTS[lantern-$p]="pass"; DETAILS[lantern-$p]="Connected via Lantern $label"
+            fi
+        else
+            detail="Connection test failed"
+            local em=""
+            em=$(lantern_log_excerpt "$error_log" "$config_file" "$p")
+            [[ -n "$em" ]] && detail="$em"
+            log_error "Lantern $label: $detail"
+            RESULTS[lantern-$p]="fail"; DETAILS[lantern-$p]="$detail"
+        fi
+    done
+    lantern_stop
+
+    if [[ ! -f "$work/group.ok" ]]; then
+        detail="No traffic through the urltest group (the bundle as shipped)"
+        log_error "Lantern: $detail"
+        RESULTS[lantern]="fail"; DETAILS[lantern]="$detail"; return
+    fi
+    if [[ -z "$alive" ]]; then
+        detail="The urltest group passes traffic, but no protocol does on its own"
+        log_error "Lantern: $detail"
+        RESULTS[lantern]="fail"; DETAILS[lantern]="$detail"; return
+    fi
+    if [[ "$count" -lt 2 ]]; then
+        log_success "Lantern urltest group connection successful (one protocol, nothing to fail over to)"
+        RESULTS[lantern]="pass"; DETAILS[lantern]="Connected via the urltest group (one protocol served)"; return
+    fi
+
+    # Failover: every protocol but the last one that passed is unreachable now.
+    # The group has to leave them behind and settle on that one by itself. It
+    # tests its members on start, so the first requests may still be refused.
+    label=$(lantern_label "$alive")
+    if ! lantern_test_config "$config_file" "$protocols" "$work/one/config.json" "$alive" \
+        || ! lantern_start "$work/one/config.json" "$TEMP_DIR/lantern-failover-error.log"; then
+        detail="lantern-box failed to start for the failover check"
+        log_error "Lantern: $detail"
+        lantern_stop
+        RESULTS[lantern]="fail"; DETAILS[lantern]="$detail"; return
+    fi
+    if lantern_probe "$LANTERN_SOCKS_BASE" 6 >/dev/null; then
+        log_success "Lantern urltest group connection successful, fails over to $label with the other $((count-1)) down"
+        RESULTS[lantern]="pass"; DETAILS[lantern]="Connected via the urltest group; fails over to $label with the other $((count-1)) protocol(s) down"
+    else
+        detail="The urltest group passes traffic, but did not fail over to $label with the other $((count-1)) protocol(s) down"
+        log_error "Lantern: $detail"
+        RESULTS[lantern]="fail"; DETAILS[lantern]="$detail"
+    fi
+    lantern_stop
+}
+
 # =============================================================================
 # Output Functions
 # =============================================================================
@@ -2448,7 +2705,7 @@ output_json() {
 EOF
 
     local first=true
-    for protocol in reality trojan anytls hysteria2 shadowsocks snell cdn xhttp wireguard wstunnel amneziawg dnstt slipstream masterdns xdns gooserelay trusttunnel telemt readme; do
+    for protocol in reality trojan anytls hysteria2 shadowsocks snell cdn xhttp wireguard wstunnel amneziawg dnstt slipstream masterdns xdns gooserelay trusttunnel telemt lantern lantern-shadowsocks lantern-samizdat lantern-reflex lantern-hysteria2 lantern-algeneva readme; do
         if [[ -n "${RESULTS[$protocol]:-}" ]]; then
             [[ "$first" != "true" ]] && echo ","
             first=false
@@ -2491,7 +2748,7 @@ output_human() {
     echo ""
     echo "───────────────────────────────────────────────────────────────"
 
-    for protocol in reality trojan anytls hysteria2 shadowsocks snell cdn xhttp wireguard wstunnel amneziawg dnstt slipstream masterdns xdns gooserelay trusttunnel telemt readme; do
+    for protocol in reality trojan anytls hysteria2 shadowsocks snell cdn xhttp wireguard wstunnel amneziawg dnstt slipstream masterdns xdns gooserelay trusttunnel telemt lantern lantern-shadowsocks lantern-samizdat lantern-reflex lantern-hysteria2 lantern-algeneva readme; do
         if [[ -n "${RESULTS[$protocol]:-}" ]]; then
             local status="${RESULTS[$protocol]}"
             local detail="${DETAILS[$protocol]:-}"
@@ -2543,6 +2800,7 @@ main() {
     test_gooserelay
     test_trusttunnel
     test_telemt
+    test_lantern
 
     # Bundle integrity: every enabled protocol's section is filled in README.html
     test_readme_bundle
