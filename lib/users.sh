@@ -179,7 +179,7 @@ add_user() {
     echo "  • DNS tunnels — dnstt, Slipstream, MasterDNS, XDNS"
     echo "  • Telegram MTProxy"
     echo "  • GooseRelay (if ENABLE_GOOSERELAY=true)"
-    echo "  • Lantern (if ENABLE_LANTERN=true): one lantern-box config, five protocols"
+    echo "  • Lantern (if ENABLE_LANTERN=true): one lantern-box config, auto-failover across its protocols"
     echo ""
     echo "  Bundle: outputs/bundles/$username/  (~40 files: configs, QR codes,"
     echo "  V2Ray subscription, README.html)"

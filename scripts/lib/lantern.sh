@@ -39,8 +39,12 @@
 # Definitions only; nothing here prints a key or a credential.
 
 LANTERN_CONFIG_DIR="${LANTERN_CONFIG_DIR:-/configs/lantern}"
-# Every protocol the server template serves, in template order.
+# Every protocol the server template can serve, in template order.
 LANTERN_ALL_PROTOCOLS="shadowsocks samizdat reflex hysteria2 algeneva"
+# What an empty LANTERN_PROTOCOLS selects. ALGeneva is left out: it has no TLS,
+# so the user name, that user's password and every destination host cross the
+# network in clear text. It is served only when LANTERN_PROTOCOLS names it.
+LANTERN_DEFAULT_PROTOCOLS="shadowsocks samizdat reflex hysteria2"
 # The name of the template's hidden credential. Samizdat and Reflex refuse to
 # start with no client at all, so the server always carries one that nobody
 # holds. The dot keeps it out of the MoaV user-name alphabet ([A-Za-z0-9_-]).
@@ -75,11 +79,20 @@ lantern_protocol_port() {
     esac
 }
 
-# The protocols LANTERN_PROTOCOLS selects (empty = all), in template order.
-# Returns 1 when it names none the template has.
+# The protocols LANTERN_PROTOCOLS selects (empty = LANTERN_DEFAULT_PROTOCOLS),
+# in template order. Returns 1 when it names none the template has.
 lantern_protocols() {
-    local want=" ${LANTERN_PROTOCOLS:-$LANTERN_ALL_PROTOCOLS} " p out=""
+    local want=" ${LANTERN_PROTOCOLS:-$LANTERN_DEFAULT_PROTOCOLS} " p out=""
     want="${want//$'\n'/ }"; want="${want//$'\t'/ }"
+    # Reject any token the template cannot serve, naming it, so a typo fails
+    # here (in `moav check` and at provision time) instead of silently serving
+    # fewer protocols than the operator named.
+    for p in $want; do
+        if [[ " $LANTERN_ALL_PROTOCOLS " != *" $p "* ]]; then
+            _lantern_err "unknown protocol '$p' in LANTERN_PROTOCOLS (known: $LANTERN_ALL_PROTOCOLS)"
+            return 1
+        fi
+    done
     for p in $LANTERN_ALL_PROTOCOLS; do
         if [[ "$want" == *" $p "* ]]; then out="${out:+$out }$p"; fi
     done

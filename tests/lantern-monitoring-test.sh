@@ -543,7 +543,10 @@ print(" ".join(str(s.getsockname()[1]) for s in socks))' "$1"
     read -r P_SS P_SAM P_REF P_HY2 P_ALG P_WWW P_API P_C1 P_C2 P_C3 P_C4 P_C5 <<<"$(free_ports 12)"
     L="$TMP/live"; D="$L/cfg"; mkdir -p "$D" "$L/server" "$L/client" "$L/metrics"
     export LANTERN_CONFIG_DIR="$D" SERVER_IP=203.0.113.9 LANTERN_MASQUERADE_HOST=dl.google.com
-    unset LANTERN_PROTOCOLS LANTERN_ALGENEVA_STRATEGY SERVER_IPV6 REALITY_TARGET
+    unset LANTERN_ALGENEVA_STRATEGY SERVER_IPV6 REALITY_TARGET
+    # All five, by name: ALGeneva is not in the default set, and the exporter
+    # must still count it when an operator opts in.
+    export LANTERN_PROTOCOLS="$PROTOCOLS"
     PORT_LANTERN=8446 PORT_LANTERN_SAMIZDAT=8447 PORT_LANTERN_REFLEX=8448 PORT_LANTERN_HYSTERIA2=8449 PORT_LANTERN_ALGENEVA=8450
 
     # The server config as the entrypoint builds it: keys, template, one user,
