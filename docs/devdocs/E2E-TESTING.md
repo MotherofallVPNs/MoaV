@@ -358,9 +358,10 @@ Three things make this work, and break it when they drift:
   `fetch-verified.sh`, and ships it with its glibc (the image is Alpine). It is
   an optional tool: if the download fails the image still builds and the
   Lantern test reports `skip`, which the gate then fails.
-- **`moav test` tells the test whether Lantern is on.** A bundle keeps its
-  `lantern.json` after `ENABLE_LANTERN` is switched off, so a disabled bearer is
-  a `skip`, not five failures.
+- **`moav test` tells the test whether Lantern is on.** After `ENABLE_LANTERN`
+  is switched off a bundle keeps its `lantern.json` only until the next
+  `moav regenerate-users`, which removes it like the files of any disabled
+  protocol. Until then a disabled bearer is a `skip`, not five failures.
 - **The runner keeps access to `configs/lantern` by ACL**
   (`tests/e2e-runner-access.sh`). The Lantern entrypoint hands its files back
   to `root:2000` on every start, so a plain `chown` to the runner would last
@@ -378,7 +379,31 @@ Lifecycle covered: bootstrap → start → `user add` (bundle non-empty) → for
 placeholders) → per-protocol connectivity → **Lantern revoke** (a revoked user
 is refused on all five protocols) → CLI smoke (~25 subcommands incl.
 `--package` zip render assert, `user base64`, standalone packager,
-`doctor peers`) → uninstall.
+`doctor peers`) → **toggle flip, regenerate after disable** → uninstall.
+
+**Toggle flip, regenerate after disable.** The earlier flip steps add a new
+user after changing a flag. This one keeps one user and flips the server under
+them: every protocol the `.env` enables is turned off (all but Reality, then
+Reality alone), the configs are re-rendered (re-bootstrap) and
+`moav regenerate-users` is run, and the protocol must then be gone from the
+sing-box config and from that user's bundle, guide and subscription, and back
+after it is turned on again. `tests/e2e-toggle-flip.sh` holds the per-protocol
+table (files, guide section, subscription scheme, inbound tag);
+`tests/e2e-toggle-flip-test.sh` checks the table against the code per PR, so a
+new `ENABLE_*` protocol cannot ship without a row. It runs last because it
+re-renders the live configs three times.
+
+**The contract it asserts: a regenerated bundle holds only the enabled
+protocols.** `moav regenerate-users` runs `scripts/generate-user.sh` with
+`force`. Each protocol block there writes its files while the flag is on, and
+with the flag off its `else` branch hands the same files to `remove_disabled`,
+which deletes them and logs each one:
+`removing <path> (protocol <name> disabled)`. The guide and `subscription.txt`
+are rendered from the files in the bundle, so the section and the link go with
+them, and `moav-bundle.txt` is removed once nothing it carries is enabled.
+Without `force` (bootstrap, `moav user add`) nothing is removed. The per-PR
+test runs the real `generate-user.sh` for this: Reality, Trojan, Hysteria2 and
+XHTTP generated and flipped, every other row of the table seeded as a file.
 
 ## Known gaps (deliberate, tracked)
 
@@ -387,9 +412,16 @@ is refused on all five protocols) → CLI smoke (~25 subcommands incl.
   fresh-install proof is the current bar.
 - **`migrate-ip`, `setup-dns` / `switch-dns`, `domainless` (the command)**: not
   exercised; domainless is simulated by editing `.env`.
-- **Config matrix**: only "all-on" (domain) and the IP-only subset (domainless)
-  run. No `ENABLE_REALITY=false` pass (its worst regression is unit-tested in
-  `tests/strict-mode-test.sh`), no single-protocol-in-isolation pass.
+- **Config matrix**: connectivity runs only on "all-on" (domain) and the
+  IP-only subset (domainless). The toggle-flip step regenerates with
+  `ENABLE_REALITY=false` and with everything but Reality off, but checks
+  configs and bundles there, not traffic. No single-protocol-in-isolation pass.
+- **Toggle flip, what it does not look at**: whether the container of a
+  disabled protocol is stopped, and the configs of the stand-alone services
+  (xray, WireGuard, AmneziaWG, telemt, TrustTunnel, the DNS tunnels, Lantern),
+  which bootstrap leaves as they are when the protocol is off. CDN keeps its own
+  step (new users only). Slipstream and GooseRelay are off in every e2e `.env`,
+  so their rows never run.
 - **wstunnel**: TLS handshake on the wss port only — no tunnel traffic.
 - **telemt**: handshake-level by design (no headless MTProto client).
 
