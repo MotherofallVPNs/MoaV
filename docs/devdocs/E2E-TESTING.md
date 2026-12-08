@@ -378,7 +378,19 @@ Lifecycle covered: bootstrap → start → `user add` (bundle non-empty) → for
 placeholders) → per-protocol connectivity → **Lantern revoke** (a revoked user
 is refused on all five protocols) → CLI smoke (~25 subcommands incl.
 `--package` zip render assert, `user base64`, standalone packager,
-`doctor peers`) → uninstall.
+`doctor peers`) → **toggle flip, regenerate after disable** → uninstall.
+
+**Toggle flip, regenerate after disable.** The earlier flip steps add a new
+user after changing a flag. This one keeps one user and flips the server under
+them: every protocol the `.env` enables is turned off (all but Reality, then
+Reality alone), the configs are re-rendered (re-bootstrap) and
+`moav regenerate-users` is run, and the protocol must then be gone from the
+sing-box config and from that user's bundle, guide and subscription, and back
+after it is turned on again. `tests/e2e-toggle-flip.sh` holds the per-protocol
+table (files, guide section, subscription scheme, inbound tag);
+`tests/e2e-toggle-flip-test.sh` checks the table against the code per PR, so a
+new `ENABLE_*` protocol cannot ship without a row. It runs last because it
+re-renders the live configs three times.
 
 ## Known gaps (deliberate, tracked)
 
@@ -387,9 +399,16 @@ is refused on all five protocols) → CLI smoke (~25 subcommands incl.
   fresh-install proof is the current bar.
 - **`migrate-ip`, `setup-dns` / `switch-dns`, `domainless` (the command)**: not
   exercised; domainless is simulated by editing `.env`.
-- **Config matrix**: only "all-on" (domain) and the IP-only subset (domainless)
-  run. No `ENABLE_REALITY=false` pass (its worst regression is unit-tested in
-  `tests/strict-mode-test.sh`), no single-protocol-in-isolation pass.
+- **Config matrix**: connectivity runs only on "all-on" (domain) and the
+  IP-only subset (domainless). The toggle-flip step regenerates with
+  `ENABLE_REALITY=false` and with everything but Reality off, but checks
+  configs and bundles there, not traffic. No single-protocol-in-isolation pass.
+- **Toggle flip, what it does not look at**: whether the container of a
+  disabled protocol is stopped, and the configs of the stand-alone services
+  (xray, WireGuard, AmneziaWG, telemt, TrustTunnel, the DNS tunnels, Lantern),
+  which bootstrap leaves as they are when the protocol is off. CDN keeps its own
+  step (new users only). Slipstream and GooseRelay are off in every e2e `.env`,
+  so their rows never run.
 - **wstunnel**: TLS handshake on the wss port only — no tunnel traffic.
 - **telemt**: handshake-level by design (no headless MTProto client).
 

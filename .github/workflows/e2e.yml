@@ -853,6 +853,103 @@ jobs:
             || { echo "::error::cert_expiry.rules.yml not loaded by Prometheus"; exit 1; }
           ./moav.sh cert renew
 
+      - name: Toggle flip — regenerate after disable (every enabled protocol, existing user)
+        run: |
+          # The flip steps above add a NEW user after changing a flag, and only for
+          # some protocols. This is the operator's other case: a protocol is turned
+          # off on a server that already has users. After a re-render and
+          # `moav regenerate-users` it must be gone from the proxy config AND from
+          # the existing user's bundle, guide and subscription, and come back when
+          # it is turned on again. tests/e2e-toggle-flip.sh holds the per-protocol
+          # table; what is flipped is whatever this .env enables (domainless
+          # leaves the domain-only protocols out).
+          #
+          # Two rounds, each the other's control, so an over-broad gate that
+          # empties the bundle fails too: everything but Reality off, then Reality
+          # alone off. The second is also the ENABLE_REALITY=false regenerate that
+          # once failed every user (XHTTP still needs the Reality keys).
+          #
+          # Runs after the protocol matrix and the CLI smoke test on purpose: it
+          # re-renders the live configs three times, and a failure here must not
+          # hide their results.
+          set -u
+          fails=0
+          U=flip-regen
+          own() { bash tests/e2e-runner-access.sh; }
+          setflag() {  # <NAME> <true|false>
+            if grep -q "^ENABLE_$1=" .env; then sed -i "s/^ENABLE_$1=.*/ENABLE_$1=$2/" .env
+            else echo "ENABLE_$1=$2" >> .env; fi
+          }
+          # check <present|absent> <FLAG>...   (an empty round is not a failure)
+          check() {
+            m=$1; shift
+            [ $# -gt 0 ] || return 0
+            bash tests/e2e-toggle-flip.sh "$m" "$U" "$@" || fails=$((fails+1))
+          }
+          regen() {  # <label>
+            MOAV_NONINTERACTIVE=1 ./moav.sh regenerate-users \
+              || { echo "::endgroup::"; echo "::error::regenerate-users failed with $1"; exit 1; }
+            own
+          }
+          # What an operator runs after editing ENABLE_*: re-bootstrap (the only
+          # thing that re-renders the sing-box config), then regenerate.
+          rerender() {  # <label>
+            echo "::group::re-render: $1"
+            docker run --rm -v moav_moav_state:/state alpine:3.24 rm -f /state/.bootstrapped
+            docker compose --profile setup run --rm bootstrap \
+              || { echo "::endgroup::"; echo "::error::bootstrap failed with $1"; exit 1; }
+            own
+            regen "$1"
+            echo "::endgroup::"
+            # Whatever is still enabled must still hold every user.
+            bash tests/assert-users-reconciled.sh || fails=$((fails+1))
+          }
+
+          cp .env /tmp/e2e-regen-env.bak
+          trap 'cp /tmp/e2e-regen-env.bak .env' EXIT
+
+          ALL=$(bash tests/e2e-toggle-flip.sh enabled .env)
+          [ -n "$ALL" ] || { echo "::error::no protocol is enabled in .env — nothing to flip"; exit 1; }
+          A=""; B=""
+          for p in $ALL; do
+            case "$p" in REALITY) B="$p" ;; *) A="$A $p" ;; esac
+          done
+          echo "round 1 off:$A"; echo "round 2 off: $B"
+
+          # A previous run may have left the user behind (state is preserved).
+          ./moav.sh user revoke "$U" >/dev/null 2>&1 || true
+          rm -rf "outputs/bundles/$U" "state/users/$U" 2>/dev/null \
+            || sudo rm -rf "outputs/bundles/$U" "state/users/$U" 2>/dev/null || true
+
+          # --- everything on: the user has every enabled protocol ---------------
+          # Regenerated once before looking, so the starting bundle is what
+          # regenerate-users itself writes and every later state compares to it.
+          ./moav.sh user add "$U"; own
+          echo "::group::regenerate: everything on"; regen "everything on"; echo "::endgroup::"
+          check present $ALL
+
+          # --- round 1: all but Reality off. Gone for the existing user ---------
+          for p in $A; do setflag "$p" false; done
+          rerender "off:$A"
+          check absent $A
+          check present $B
+
+          # --- round 2: those back on, Reality off ------------------------------
+          for p in $A; do setflag "$p" true; done
+          for p in $B; do setflag "$p" false; done
+          rerender "off: $B"
+          check present $A
+          check absent $B
+
+          # --- everything back on: the server is as it was ----------------------
+          cp /tmp/e2e-regen-env.bak .env
+          rerender "restored"
+          check present $ALL
+
+          ./moav.sh user revoke "$U" >/dev/null 2>&1 || true
+          rm -rf "outputs/bundles/$U" "state/users/$U"
+          [ "$fails" -eq 0 ]
+
       - name: Full/Mega — domainless pass (after the domain run)
         # full + mega run domain THEN domainless. Skip if the primary run is
         # already domainless-only (would just repeat it).

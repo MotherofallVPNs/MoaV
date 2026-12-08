@@ -7,6 +7,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Testing
+- **e2e: toggle flip with `regenerate-users` under an existing user.** The flip steps so far added a new user after changing a flag, and only for XHTTP, WireGuard, MasterDNS, CDN and two of Trojan/Hysteria2/Shadowsocks. A new step keeps one user and turns off every protocol the `.env` enables (all but Reality, then Reality alone), re-renders the configs, runs `moav regenerate-users`, and requires the protocol to be gone from the sing-box config and from that user's bundle, guide and `subscription.txt`, then back once it is on again. `tests/e2e-toggle-flip.sh` is the assert, with one row per protocol; `tests/e2e-toggle-flip-test.sh` runs per PR and fails when an `ENABLE_*` protocol in `.env.example` has no row, when a row names a file, guide section or inbound nothing produces, or when the assert passes with a leftover.
+
 ## [2.6.0-rc.1] - 2026-12-07
 
 This is the Lantern pre-release. It carries everything in 2.5.2 and adds the native lantern-box bearer (experimental, off by default), MahsaNet donation monitoring, per-user sing-box traffic, and pinned-SHA256 checksums for every downloaded build artifact. It is cut from `dev` so Lantern can be discussed and tested without waiting on the 2.5.x line. `moav update`, then `moav apply`.
