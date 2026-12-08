@@ -147,8 +147,14 @@
       ...
       EOF
       log_info "  - NewProto config generated"
+  else
+      # A forced regenerate removes a disabled protocol from existing bundles.
+      remove_disabled NewProto "$OUTPUT_DIR"/newproto*
   fi
   ```
+- [ ] Name every bundle file `newproto*` and add the row to the table in
+      `tests/e2e-toggle-flip.sh` (`tests/e2e-toggle-flip-test.sh` fails without
+      the row, and without the `else` branch)
 - [ ] Generate at minimum: config file + human-readable instructions text file
 - [ ] Optionally: JSON format for programmatic use
 

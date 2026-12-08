@@ -9,8 +9,11 @@
 #
 # This is the part that needs no server: the table is checked against the code
 # it describes (a flag, file, guide section or inbound tag that nothing produces
-# makes "absent" pass for ever), and the helper is run on bundles rendered by
-# the real guide renderer, one leftover at a time.
+# makes "absent" pass for ever), the helper is run on bundles rendered by
+# the real guide renderer, one leftover at a time, and the real
+# scripts/generate-user.sh is run the way `moav regenerate-users` runs it: it
+# used to skip a disabled protocol and delete nothing, so an existing bundle
+# kept the files, the guide section and the subscription link.
 set -uo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -119,8 +122,9 @@ leftover() {  # <label> <expected in the output> <FLAG>
 }
 seed; rm -f "$B/trojan.txt" "$B/trojan-singbox.json"; render; inbounds vless-reality-in
 leftover "only a QR code left in the bundle" "trojan-qr.png" TROJAN
-# The regenerate that skips a disabled protocol but deletes nothing: the files
-# stay, so the re-rendered guide and subscription still carry it.
+# A regenerate that skips a disabled protocol but deletes nothing (what
+# generate-user.sh did): the files stay, so the re-rendered guide and
+# subscription still carry it.
 seed; inbounds vless-reality-in
 leftover "the protocol's files left in the bundle" "trojan.txt" TROJAN
 leftover "a subscription that still advertises it" "trojan://" TROJAN
@@ -143,6 +147,77 @@ run absent u1 TROJAN && bad "absent passes when the sing-box config cannot be re
 run absent nobody TROJAN && bad "absent passes for a user with no bundle" || ok "absent: a user with no bundle fails"
 run absent u1 TORJAN; [[ $? -eq 2 ]] && ok "an unknown flag is a usage error, not a pass" || bad "an unknown flag did not exit 2: $out"
 run absent u1;        [[ $? -eq 2 ]] && ok "no flag is a usage error, not a pass"        || bad "an empty flag list did not exit 2: $out"
+
+# --- the real generator: a forced regenerate drops what is switched off -------
+# scripts/generate-user.sh with `force`, which is what `moav regenerate-users`
+# passes, its container paths pointed at a temp dir. No Docker and no daemon
+# tooling: Reality, Trojan, Hysteria2 and XHTTP are generated for real, the
+# other protocols are seeded as the file a client imports.
+G="$TMP/gen"; export BUNDLES_DIR="$G/outputs/bundles"; B="$BUNDLES_DIR/u1"
+mkdir -p "$G/state/users/u1" "$G/state/keys" "$G/outputs"
+sed -e "s|/app/lib|$ROOT/scripts/lib|g" -e "s|\"/outputs/|\"$G/outputs/|g" \
+    -e "s|\"/templates/|\"$ROOT/templates/|g" "$ROOT/scripts/generate-user.sh" > "$G/gen.sh"
+printf 'USER_ID=u1\nUSER_UUID=11111111-2222-4333-8444-555555555555\nUSER_PASSWORD=pw0123456789abcdef\n' \
+    > "$G/state/users/u1/credentials.env"
+printf 'REALITY_PUBLIC_KEY=pubkeypubkeypubkeypubkeypubkeypubkeypubkey1\nREALITY_SHORT_ID=abcd1234\n' > "$G/state/keys/reality.env"
+printf 'HYSTERIA2_OBFS_PASSWORD=obfs\n' > "$G/state/keys/clash-api.env"
+all_off=""; for f in $known; do all_off="$all_off ENABLE_$f=false"; done
+gen() {  # <force|""> <FLAG>...   the flags named are on, every other one is off; sets $log
+    local mode="$1" on="" f; shift
+    for f in "$@"; do on="$on ENABLE_$f=true"; done
+    # shellcheck disable=SC2086  # lists of assignments, split on purpose
+    log=$(cd "$G" && env -i PATH="$PATH" HOME="$HOME" STATE_DIR="$G/state" SERVER_IP=192.0.2.10 DOMAIN=example.com \
+        $all_off $on bash "$G/gen.sh" u1 $mode 2>&1)
+}
+sums() { (cd "$B" && cksum "$@" 2>&1); }
+
+gen force REALITY TROJAN HYSTERIA2 XHTTP && inbounds vless-reality-in trojan-tls-in hysteria2-in
+run present u1 REALITY TROJAN HYSTERIA2 XHTTP \
+    && ok "generate-user.sh: the enabled protocols are in the bundle" \
+    || { bad "generate-user.sh did not produce the starting bundle: $out $log"; echo "  $pass passed, $fail failed"; exit 1; }
+kept=$(sums reality.txt reality-singbox.json); before=$(ls "$B")
+
+# Without `force` (bootstrap, `moav user add`) an existing bundle is left alone.
+gen "" REALITY
+[[ "$(ls "$B")" == "$before" && "$log" != *removing* ]] \
+    && ok "without force a disabled protocol's files are left alone" \
+    || bad "a run without force removed files: $log"
+
+gen force REALITY; inbounds vless-reality-in
+run absent u1 TROJAN HYSTERIA2 XHTTP \
+    && ok "force: Trojan, Hysteria2 and XHTTP are off and gone from the bundle, the guide and the subscription" \
+    || bad "a forced regenerate left a disabled protocol behind: $out"
+run present u1 REALITY && [[ "$(sums reality.txt reality-singbox.json)" == "$kept" ]] \
+    && ok "force: the protocol left on is untouched" || bad "the enabled protocol changed or went missing: $out"
+# The operator reads what was deleted, and why, in the regenerate output.
+gone=$(comm -23 <(printf '%s\n' "$before") <(ls "$B"))
+miss=""
+for f in $gone; do
+    case "$f" in trojan*) p=Trojan ;; hysteria2*) p=Hysteria2 ;; xhttp*) p=XHTTP ;; *) p="?" ;; esac
+    [[ "$log" == *"removing $B/$f (protocol $p disabled)"* ]] || miss="$miss $f"
+done
+[[ -n "$gone" && -z "$miss" && "$(grep -c removing <<< "$log")" -eq "$(wc -l <<< "$gone")" ]] \
+    && ok "force: every removed file is logged with its path and the disabled protocol" \
+    || bad "removed without a 'removing <path> (protocol <name> disabled)' line:$miss"
+
+gen force REALITY TROJAN HYSTERIA2 XHTTP; inbounds vless-reality-in trojan-tls-in hysteria2-in
+run present u1 REALITY TROJAN HYSTERIA2 XHTTP \
+    && ok "force: a protocol switched back on is in the bundle again" || bad "back on, but not back in the bundle: $out"
+
+# Every row of the table: a protocol with no removal in generate-user.sh fails
+# here by name. A file that belongs to no protocol must survive.
+while IFS='|' read -r _ primary _; do echo x > "$B/${primary/\*/examp}"; done < <(bash "$HELPER" table)
+echo x > "$B/keep-me.txt"
+gen force; inbounds
+# shellcheck disable=SC2086
+run absent u1 $known \
+    && ok "force: with every flag off, no protocol in the table is left in the bundle" \
+    || bad "generate-user.sh does not remove a disabled protocol: $out"
+[[ "$(ls "$B" | tr '\n' ' ')" == "README.html keep-me.txt subscription.txt " ]] \
+    && ok "force: only protocol files are removed (the guide, the subscription and other files stay)" \
+    || bad "after removing every protocol the bundle holds: $(ls "$B" | tr '\n' ' ')"
+[[ ! -s "$B/subscription.txt" ]] && ok "force: the subscription is empty once nothing is enabled" \
+    || bad "subscription.txt still has links with every protocol off"
 
 # --- `enabled`: what this server can flip -------------------------------------
 dom="$TMP/domain.env"; cp "$ROOT/.env.example" "$dom"
