@@ -921,6 +921,12 @@ jobs:
           rm -rf "outputs/bundles/$U" "state/users/$U" 2>/dev/null \
             || sudo rm -rf "outputs/bundles/$U" "state/users/$U" 2>/dev/null || true
 
+          # Earlier steps (docker regenerate/restart) can leave outputs/bundles/
+          # owned by root, and `user add`'s host-side write check fails on it.
+          # Reconcile ownership before the first host write, like every other
+          # step does up front — otherwise `user add` dies at its preflight.
+          own
+
           # --- everything on: the user has every enabled protocol ---------------
           # Regenerated once before looking, so the starting bundle is what
           # regenerate-users itself writes and every later state compares to it.
