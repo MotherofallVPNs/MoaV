@@ -1,4 +1,4 @@
-FROM python:3.11-alpine
+FROM python:3.15-alpine
 
 # Stdlib only: polls the MahsaServer API over HTTPS (urllib) and reads the
 # donations ledger from a read-only mount. No pip deps, no docker socket, no

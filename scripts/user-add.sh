@@ -578,12 +578,12 @@ fi
             _tmo=""
             command -v timeout >/dev/null 2>&1 && _tmo="timeout 15"
             # Pull outside the 15s deadline so a first-time pull can't eat it.
-            docker image inspect alpine:3.24 >/dev/null 2>&1 \
-                || ${_tmo:+timeout 120} docker pull -q alpine:3.24 >/dev/null 2>&1 || true
+            docker image inspect alpine:3.25 >/dev/null 2>&1 \
+                || ${_tmo:+timeout 120} docker pull -q alpine:3.25 >/dev/null 2>&1 || true
             $_tmo docker run --rm \
                 -v moav_moav_state:/state \
                 -v "$(pwd)/state/users/$USERNAME:/host-user:ro" \
-                alpine:3.24 sh -c "mkdir -p /state/users/$USERNAME && cp -a /host-user/. /state/users/$USERNAME/" \
+                alpine:3.25 sh -c "mkdir -p /state/users/$USERNAME && cp -a /host-user/. /state/users/$USERNAME/" \
                 2>/dev/null && log_info "✓ Synced credentials to Docker volume" \
                 || log_warn "Could not sync to Docker volume (bootstrap will import on next run)"
         fi

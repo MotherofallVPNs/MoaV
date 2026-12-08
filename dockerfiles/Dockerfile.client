@@ -142,7 +142,7 @@ RUN --mount=type=bind,source=dockerfiles/fetch-verified.sh,target=/pins/fetch-ve
 # =============================================================================
 # Final image - download pre-built binaries for correct architecture
 # =============================================================================
-FROM alpine:3.24
+FROM alpine:3.25
 
 # Architecture detection for multi-arch support
 ARG TARGETARCH
