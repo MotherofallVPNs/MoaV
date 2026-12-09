@@ -226,6 +226,90 @@ else
     bad "admin no longer drops privileges — the dashboard would run as root"
 fi
 
+# --- sing-box: no privilege drop when already non-root -------------------------
+# DappNode runs the container as uid 2000 with every capability dropped. There is
+# nothing to drop or raise, and real setpriv fails on --init-groups for a
+# non-root caller, so the entrypoint must exec sing-box directly. As root it must
+# still drop through setpriv. Runs the REAL entrypoint with its absolute paths
+# pointed into a sandbox and `id`/`setpriv`/`sing-box`/`iptables` stubbed, so it
+# needs neither root nor Docker. iptables fails ("must be root") in both runs:
+# the UDP backstop has to warn and continue, never exit.
+_sb="$ROOT/scripts/sing-box-entrypoint.sh"
+
+# The DappNode package's Dockerfile greps for this exact block as a drift guard.
+want='exec setpriv --reuid=moav --regid=moav --init-groups \
+    --inh-caps=+net_admin,+net_bind_service \
+    --ambient-caps=+net_admin,+net_bind_service \
+    sing-box run -c "$RUNTIME_CONFIG"'
+got=$(sed -n '/^exec setpriv /,/sing-box run -c/p' "$_sb")
+[[ "$got" == "$want" ]] && ok "sing-box: setpriv exec line unchanged (DappNode drift guard)" \
+                        || bad "sing-box: the exec setpriv block changed — moav-dappnode greps for it"
+
+_w=$(mktemp -d)
+mkdir "$_w/bin"
+cat > "$_w/bin/id" <<'STUB'
+#!/bin/sh
+[ "$1" = "-u" ] && { echo "$FAKE_UID"; exit 0; }
+exit 1
+STUB
+cat > "$_w/bin/setpriv" <<'STUB'
+#!/bin/sh
+echo "setpriv $*" >> "$CALL_LOG"
+STUB
+cat > "$_w/bin/sing-box" <<'STUB'
+#!/bin/sh
+echo "sing-box $*" >> "$CALL_LOG"
+STUB
+for t in iptables ip6tables; do
+    printf '#!/bin/sh\necho "iptables: you must be root" >&2\nexit 1\n' > "$_w/bin/$t"
+done
+# The entrypoint uses GNU `sed -i`; give BSD sed (macOS) the same spelling.
+if ! sed --version >/dev/null 2>&1; then
+    printf '#!/bin/sh\nif [ "$1" = "-i" ]; then shift; exec %s -i "" "$@"; fi\nexec %s "$@"\n' \
+        "$(command -v sed)" "$(command -v sed)" > "$_w/bin/sed"
+fi
+chmod +x "$_w/bin/"*
+echo '{"log":{},"inbounds":[],"route":{"rules":[]}}' > "$_w/config.json"
+# Sandbox: egress lib, runtime config and log dir (absent, so the log plumbing is
+# skipped) all live under $_w; /certs does not exist on a test host.
+sed -e "s|^\. /egress-isolation.sh|. $ROOT/scripts/lib/egress-isolation.sh|" \
+    -e "s|^RUNTIME_CONFIG=.*|RUNTIME_CONFIG=\"$_w/runtime.json\"|" \
+    -e "s|/var/log/sing-box|$_w/nolog|g" "$_sb" > "$_w/entry.sh"
+grep -q "$_w/runtime.json" "$_w/entry.sh" && grep -q "$ROOT/scripts/lib" "$_w/entry.sh" \
+    || bad "sing-box: could not sandbox the entrypoint for the privilege-drop test"
+
+run_sb() {  # $1=fake uid  $2=shell -> rc in $_rc, calls in $_w/calls, output in $_w/out
+    : > "$_w/calls"
+    PATH="$_w/bin:$PATH" FAKE_UID="$1" CALL_LOG="$_w/calls" CONFIG_FILE="$_w/config.json" \
+        "$2" "$_w/entry.sh" > "$_w/out" 2>&1
+    _rc=$?
+}
+for sh_ in sh dash; do
+    command -v "$sh_" >/dev/null 2>&1 || continue
+
+    run_sb 2000 "$sh_"
+    if [[ $_rc -eq 0 ]] && grep -qx "sing-box run -c $_w/runtime.json" "$_w/calls" \
+       && ! grep -q '^setpriv' "$_w/calls"; then
+        ok "sing-box ($sh_): non-root (uid 2000) reaches 'sing-box run' without calling setpriv"
+    else bad "sing-box ($sh_): non-root run (rc=$_rc): $(tr '\n' ';' < "$_w/calls")"; fi
+    grep -q 'already running as uid 2000; starting sing-box without a privilege drop' "$_w/out" \
+        && ok "sing-box ($sh_): non-root path logs the skipped privilege drop" \
+        || bad "sing-box ($sh_): no log line for the skipped privilege drop"
+    grep -q 'WARNING: UDP egress backstop not installed' "$_w/out" \
+        && ok "sing-box ($sh_): non-root iptables failure warns and continues" \
+        || bad "sing-box ($sh_): backstop failure was not a warning"
+
+    run_sb 0 "$sh_"
+    if [[ $_rc -eq 0 ]] && grep -qx "setpriv --reuid=moav --regid=moav --init-groups --inh-caps=+net_admin,+net_bind_service --ambient-caps=+net_admin,+net_bind_service sing-box run -c $_w/runtime.json" "$_w/calls" \
+       && ! grep -q '^sing-box run' "$_w/calls"; then
+        ok "sing-box ($sh_): root still drops privileges through setpriv"
+    else bad "sing-box ($sh_): root run (rc=$_rc): $(tr '\n' ';' < "$_w/calls")"; fi
+    ! grep -q 'without a privilege drop' "$_w/out" \
+        && ok "sing-box ($sh_): root path does not take the non-root branch" \
+        || bad "sing-box ($sh_): root run logged the non-root message"
+done
+rm -rf "$_w"
+
 echo
 echo "  $pass passed, $fail failed"
 [[ $fail -eq 0 ]]
