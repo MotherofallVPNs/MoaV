@@ -212,6 +212,13 @@ fi
 
 # Run sing-box as non-root
 echo "[sing-box] Starting proxy server..."
+# Already non-root (e.g. DappNode runs the container as uid 2000 with every
+# capability dropped): there is nothing to drop and nothing to raise, and
+# setpriv --init-groups fails for a non-root caller. Exec sing-box directly.
+if [ "$(id -u)" != "0" ]; then
+    echo "[sing-box] already running as uid $(id -u); starting sing-box without a privilege drop"
+    exec sing-box run -c "$RUNTIME_CONFIG"
+fi
 exec setpriv --reuid=moav --regid=moav --init-groups \
     --inh-caps=+net_admin,+net_bind_service \
     --ambient-caps=+net_admin,+net_bind_service \

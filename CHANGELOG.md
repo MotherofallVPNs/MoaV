@@ -7,6 +7,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+- **The sing-box entrypoint starts without a privilege drop when it is already non-root.** On a platform that runs the container as uid 2000 with every capability dropped (DappNode), there is nothing to drop or raise and `setpriv --init-groups` fails, so such packages had to ship a fake `setpriv`. The entrypoint now logs `already running as uid N` and execs `sing-box run` directly. As root nothing changes: it still drops to `moav` through `setpriv`. Covered by `tests/entrypoint-strict-test.sh`.
+
 ## [2.6.0-rc.1] - 2026-12-07
 
 This is the Lantern pre-release. It carries everything in 2.5.2 and adds the native lantern-box bearer (experimental, off by default), MahsaNet donation monitoring, per-user sing-box traffic, and pinned-SHA256 checksums for every downloaded build artifact. It is cut from `dev` so Lantern can be discussed and tested without waiting on the 2.5.x line. `moav update`, then `moav apply`.
