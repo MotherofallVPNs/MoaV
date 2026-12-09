@@ -63,15 +63,18 @@ if [ -d "$METRICS_STATE_DIR" ]; then
     # Sleeps FIRST: the stats API is not up until xray is running below. Runs as a
     # background child so `exec` below keeps xray as PID 1 and signal handling
     # unchanged; when PID 1 exits the container stops regardless of this child.
-    # The access log is what the exporter parses for per-user activity and source
-    # IPs. xray cannot rotate it, so cap it here rather than adding a second
-    # moving part: truncating in place is safe for both the scrubber's append
-    # handle and the exporter's tail (both detect the shrink and continue).
+    # The access log on the volume is the scrubbed one (see "Log accounting and
+    # scrubbing" below); the exporter counts from the logstats snapshot, not
+    # from this file. xray cannot rotate it, so cap it here rather than adding
+    # a second moving part: truncating in place is safe for the scrubber's
+    # append handle.
     ACCESS_LOG="$METRICS_STATE_DIR/xray-access.log"
     ACCESS_LOG_MAX_BYTES="${ACCESS_LOG_MAX_BYTES:-33554432}"   # 32 MiB
-    # Pre-create the log readable: the exporter (root but cap_drop ALL, no
-    # DAC_OVERRIDE) reads a moav-owned file only via the world bits. We own the
-    # file, so the chmod always works; the loop below re-applies it.
+    # Per-user, per-country and per-site counts, taken from the access log
+    # before it is scrubbed and published the way the stats snapshots are.
+    LOGSTATS_SNAPSHOT="$METRICS_STATE_DIR/xray-logstats.json"
+    # Pre-create the log readable. We own the file, so the chmod always works;
+    # the loop below re-applies it.
     : >> "$ACCESS_LOG" 2>/dev/null || true
     chmod 644 "$ACCESS_LOG" 2>/dev/null || true
     cap_access_log() {
@@ -89,42 +92,49 @@ else
     echo "[Xray] $METRICS_STATE_DIR not mounted - stats publishing disabled"
 fi
 
-# --- Log scrubbing ----------------------------------------------------------
-# Xray names the destination of every connection twice: in the access log, on
-# the line that also carries the user and the client address, and in its own
-# log on stdout ("received request for tcp:host:443"), microseconds apart, so
-# either one alone gives the pairing back. Both streams go through a FIFO on
-# tmpfs and only the scrubbed text is written anywhere, the same contract as
-# sing-box. See MotherofallVPNs/MoaV#297.
+# --- Log accounting and scrubbing --------------------------------------------
+# An access line names the user, the client address and the destination at
+# once, and xray's own log on stdout repeats the addresses a few microseconds
+# apart ("received request for tcp:host:443"), so either stream alone gives the
+# pairing back. Neither is written as xray produced it. Both go through a FIFO
+# on tmpfs, the same contract as sing-box (MotherofallVPNs/MoaV#297), and:
 #
-# The access log keeps what the exporter counts from it: the user and the
-# client address (connections per user, active users, country). Nothing reads
-# the destination, so no metric changes. Traffic counters never touch a log:
-# they come from the stats API through publish_stats above.
+#   1. the access stream is counted first, in memory, while a line still holds
+#      all three: connections per user, per client country and per destination
+#      site (logstats.py, with the exporters' own geoip.py and sitestats.py).
+#      Only the numbers are published, as a snapshot next to the stats ones.
+#   2. it is then scrubbed and written: the client address and the destination
+#      are blanked, the user, the inbound and the outbound stay.
+#   3. xray's own log loses every address on a connection's lines.
+#
+# The order is the point: a field is dropped only after it was counted, so no
+# metric loses anything, and what is on disk links a user to neither an
+# address nor a destination. Traffic counters never touch a log: they come
+# from the stats API through publish_stats above.
 RAW_ACCESS="/tmp/xray-access.fifo"
 RAW_ERROR="/tmp/xray-error.fifo"
+LOGSTATS="${XRAY_LOGSTATS:-/app/logstats.py}"
 
 # One program for both streams; `stream` says which.
 # shellcheck disable=SC2016
 SCRUB_PROG='
 # Blank every address in s, word by word: xray "tcp:host:port" notation, a
 # name after "lookup" or "domain", and anything shaped like a hostname or an
-# IP. The word after "from" is the client and stays.
+# IP. The client goes with the rest: with the user still on the access line,
+# a client address here would be one timestamp join away from them.
 function hide(s,   n, i, w, prev, core, out) {
     n = split(s, w, / /)
     out = ""
     prev = ""
     for (i = 1; i <= n; i++) {
-        if (prev != "from") {
-            gsub(/(tcp|udp):(\[[^]]*\]|[^],>])[^],>]*/, "-", w[i])
-            named = (prev == "lookup" || prev ~ /^domain:?$/)
-            dotted = (w[i] ~ /[A-Za-z0-9_-]\.[A-Za-z0-9_-]/)
-            v6 = (w[i] ~ /^\[?[0-9A-Fa-f.]*:[0-9A-Fa-f.]*:[0-9A-Fa-f:.]*\]?(:[0-9]+)?[]),:>]*$/)
-            if (named || dotted || v6) {
-                core = w[i]
-                sub(/[]),:>]+$/, "", core)
-                if (core != "") w[i] = "-" substr(w[i], length(core) + 1)
-            }
+        gsub(/(tcp|udp):(\[[^]]*\]|[^],>])[^],>]*/, "-", w[i])
+        named = (prev == "lookup" || prev ~ /^domain:?$/)
+        dotted = (w[i] ~ /[A-Za-z0-9_-]\.[A-Za-z0-9_-]/)
+        v6 = (w[i] ~ /^\[?[0-9A-Fa-f.]*:[0-9A-Fa-f.]*:[0-9A-Fa-f:.]*\]?(:[0-9]+)?[]),:>]*$/)
+        if (named || dotted || v6) {
+            core = w[i]
+            sub(/[]),:>]+$/, "", core)
+            if (core != "") w[i] = "-" substr(w[i], length(core) + 1)
         }
         prev = w[i]
         out = out (i > 1 ? " " : "") w[i]
@@ -139,41 +149,53 @@ function hide(s,   n, i, w, prev, core, out) {
     }
     if (stream == "access") {
         # "from <client> accepted <destination> [in -> out] email: <user>"
-        # The field after "accepted" is the destination whatever it looks like.
+        # The word after the leading "from" is the client and the field after
+        # "accepted" is the destination, whatever either looks like.
+        if (match($0, /^from [^ ]+/)) $0 = "from -" substr($0, RLENGTH + 1)
         if (match($0, / accepted [^ ]+/)) {
             rest = substr($0, RSTART + RLENGTH)
+            head = hide(substr($0, 1, RSTART - 1))
             gsub(/(tcp|udp):(\[[^]]*\]|[^] ,>])[^] ,>]*/, "-", rest)
-            $0 = substr($0, 1, RSTART) "accepted -" rest
+            $0 = head " accepted -" rest
         } else {
-            # A rejection, or a shape not seen yet: nothing counts from it.
+            # A rejection, or a shape not seen yet: keep the reason only.
             $0 = hide($0)
         }
-    } else if ($0 ~ /^\[[A-Za-z]+\] \[[0-9]+\] / || $0 ~ /app\/dns/) {
-        # A line with a session id belongs to one connection.
-        $0 = hide($0)
+    } else if ($0 ~ /^\[[A-Za-z]+\] [A-Za-z0-9\/_-]+: (Xray [^ ]+ started|listening )/) {
+        # Startup: the version and the addresses xray itself listens on.
     } else {
-        gsub(/(tcp|udp):(\[[^]]*\]|[^] ,>])[^] ,>]*/, "-")
+        # Everything else may belong to a connection, with or without a
+        # session id, so a line we have not seen cannot leak by default.
+        $0 = hide($0)
     }
     print stamp $0; fflush()
 }'
 
 # mawk fills a 4 KB block from a pipe before it handles a line, which would
-# hold the log and the per-user counters back on a quiet server. -W interactive
-# makes it read line by line. busybox awk (this image) and gawk already do, and
-# do not take the flag.
+# hold the log back on a quiet server. -W interactive makes it read line by
+# line. busybox awk (this image) and gawk already do, and do not take the flag.
 if awk -W version </dev/null 2>&1 | grep -q '^mawk'; then
     line_awk() { awk -W interactive "$@"; }
 else
     line_awk() { awk "$@"; }
 fi
 
+# Count, then scrub: the access stream. logstats.py passes every line on
+# unchanged once it has counted it, and its only output is the scrubber's
+# input, so nothing it does can put a raw line on disk.
+#   account_and_scrub <snapshot>     (raw lines on stdin, scrubbed on stdout)
+account_and_scrub() {
+    python3 "$LOGSTATS" "$1" | line_awk -v stream=access "$SCRUB_PROG"
+}
+
 # start_scrubber <stream> <fifo> [file]: without a file it writes to stdout.
 # Restarted if it ever dies: xray blocks on a full pipe, so something must
 # always be draining.
 start_scrubber() {
     ( while true; do
-          if [ -n "${3:-}" ]; then
-              line_awk -v stream="$1" "$SCRUB_PROG" < "$2" >> "$3" 2>/dev/null || true
+          if [ "$1" = access ]; then
+              SITE_ANALYTICS_STATE="$METRICS_STATE_DIR/xray-sitestats.json" \
+                  account_and_scrub "$LOGSTATS_SNAPSHOT" < "$2" >> "$3" || true
           else
               line_awk -v stream="$1" "$SCRUB_PROG" < "$2" 2>/dev/null || true
           fi
@@ -187,20 +209,36 @@ set_log() {
         && mv -f "$RUNTIME_CONFIG.log" "$RUNTIME_CONFIG"
 }
 
-# Lines written before scrubbing existed still pair users with destinations.
-# An upgrade would otherwise keep them until the 32 MiB truncation happens to
-# come round. A scrubbed line reads "accepted -", so a restart keeps its log.
-if [ -n "${ACCESS_LOG:-}" ] && grep -q ' accepted [^-]' "$ACCESS_LOG" 2>/dev/null; then
+# Lines written before this existed still pair users with addresses or
+# destinations. An upgrade would otherwise keep them until the 32 MiB
+# truncation happens to come round. A scrubbed line reads "from - accepted -",
+# so a restart keeps its log.
+if [ -n "${ACCESS_LOG:-}" ] \
+   && grep -qE '^[^ ]+ [^ ]+ from [^-]| accepted [^-]' "$ACCESS_LOG" 2>/dev/null; then
     : > "$ACCESS_LOG" 2>/dev/null \
-        && echo "[Xray] Cleared the pre-scrub access log (it still held destinations)"
+        && echo "[Xray] Cleared the pre-scrub access log (it still held addresses or destinations)"
 fi
 
-# The awk here must be able to run the program before xray is pointed at it.
-_probe=$(printf '%s\n' 'from 192.0.2.1:1 accepted tcp:a.example:443 email: u@moav' \
-    | line_awk -v stream=access "$SCRUB_PROG" 2>/dev/null || true)
+# Both halves must be able to run before xray is pointed at them: the awk
+# alone for xray's own log, and the counter with the awk behind it for the
+# access log.
+_raw='from 192.0.2.1:1 accepted tcp:a.example:443 [in -> out] email: u@moav'
+_want='from - accepted - [in -> out] email: u@moav'
+_probe=$(printf '%s\n' "$_raw" | line_awk -v stream=access "$SCRUB_PROG" 2>/dev/null || true)
+_probe_stats=""
+if [ -n "${ACCESS_LOG:-}" ] && [ "$_probe" = "$_want" ]; then
+    _probe_stats=$(printf '%s\n' "$_raw" \
+        | ENABLE_SITE_ANALYTICS=false account_and_scrub /tmp/xray-logstats.probe 2>/dev/null || true)
+    # The line came through AND was counted.
+    if [ "$_probe_stats" != "$_want" ] \
+       || [ "$(jq -r '.user_connections.u // 0' /tmp/xray-logstats.probe 2>/dev/null || true)" != "1" ]; then
+        _probe_stats=""
+    fi
+    rm -f /tmp/xray-logstats.probe /tmp/xray-logstats.probe.tmp 2>/dev/null || true
+fi
 
 rm -f "$RAW_ACCESS" "$RAW_ERROR" 2>/dev/null || true
-if [ "$_probe" = 'from 192.0.2.1:1 accepted - email: u@moav' ] \
+if [ "$_probe" = "$_want" ] \
    && mkfifo -m 600 "$RAW_ACCESS" "$RAW_ERROR" 2>/dev/null; then
     # Hold both FIFOs open read+write for the life of the container. Opening
     # read-write never blocks, so xray's open() returns at once, and a scrubber
@@ -209,12 +247,16 @@ if [ "$_probe" = 'from 192.0.2.1:1 accepted - email: u@moav' ] \
 
     start_scrubber error "$RAW_ERROR"
 
-    if [ -n "${ACCESS_LOG:-}" ]; then
+    if [ -n "$_probe_stats" ]; then
         start_scrubber access "$RAW_ACCESS" "$ACCESS_LOG"
         _access_sink="$RAW_ACCESS"
+        echo "[Xray] Access log: counted per user, country and site, then scrubbed ($LOGSTATS_SNAPSHOT)"
     else
-        # No metrics volume, so nothing reads an access log.
+        # No metrics volume, or the counter cannot run. An access log that is
+        # not counted first has no reader, so xray does not write one.
         _access_sink="none"
+        [ -z "${ACCESS_LOG:-}" ] \
+            || echo "[Xray] WARNING: log accounting unavailable - the access log is off (per-user connection, country and site panels will stay empty)"
     fi
 
     if ! set_log --arg a "$_access_sink" --arg e "$RAW_ERROR" \
@@ -222,10 +264,11 @@ if [ "$_probe" = 'from 192.0.2.1:1 accepted - email: u@moav' ] \
         echo "[Xray] ERROR: could not route the logs through the scrubber"
         exit 1
     fi
-    echo "[Xray] Destinations are scrubbed from the logs before they are written"
+    echo "[Xray] Addresses and destinations are scrubbed from the logs before they are written"
 else
-    # Without the scrubber the only way to keep destinations off disk is not
-    # to log. This costs the per-user connection panels, never the traffic ones.
+    # Without the scrubber the only way to keep addresses and destinations
+    # off disk is not to log. This costs the per-user connection panels, never
+    # the traffic ones.
     if ! set_log '.log = ((.log // {}) + {access: "none", loglevel: "none"})'; then
         echo "[Xray] ERROR: could not turn logging off after the scrubber failed to start"
         exit 1

@@ -1,18 +1,20 @@
 #!/bin/bash
-# Regression test: Xray must not write a user's destinations to disk. #297
+# Regression test: what Xray writes to disk links a user to neither an address
+# nor a destination. #297
 #
-# Xray names the destination of every connection in two places. The access log
-# puts it on one line with the user and the client address:
+# Xray names all three at once. The access log puts them on one line:
 #   from 89.196.4.82:20159 accepted tcp:example.org:443 [in -> direct] email: alice@moav
-# and its own log, on stdout, repeats it a few microseconds apart:
+# and its own log, on stdout, repeats the addresses a few microseconds apart:
 #   [Info] [4114514345] proxy/vless/inbound: received request for tcp:example.org:443
-# Scrubbing the access log alone would leave the pairing one timestamp join
-# away, so both streams are scrubbed before anything is written.
+# Scrubbing one stream alone would leave the pairing one timestamp join away,
+# so both are scrubbed before anything is written: the access log keeps the
+# user and loses the client address and the destination, and xray's own log
+# loses every address on a connection's lines.
 #
-# The other half is that nothing may be scrubbed that a metric is counted
-# from. The exporter reads the user and the client address out of the access
-# log; the same lines are run through it before and after scrubbing here and
-# the counts have to be identical.
+# The numbers the dashboards show are counted from the access line BEFORE it
+# is scrubbed, by exporters/xray/logstats.py; tests/xray-logstats-test.sh
+# proves those counts match the raw log. This file covers what is left on disk
+# and that the pipeline is wired count-first.
 #
 # The awk program under test is extracted from the shipped entrypoint, not
 # copied here -- a test with its own copy would keep passing after the real one
@@ -22,6 +24,8 @@ set -uo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 ENTRY="$ROOT/scripts/xray-entrypoint.sh"
 EXPORTER="$ROOT/exporters/xray/main.py"
+# shellcheck disable=SC2034  # read by account_and_scrub, eval'd from the entrypoint
+LOGSTATS="$ROOT/exporters/xray/logstats.py"
 pass=0; fail=0
 ok()  { printf '  ok    %s\n' "$1"; pass=$((pass+1)); }
 bad() { printf '  FAIL  %s\n' "$1"; fail=$((fail+1)); }
@@ -107,7 +111,6 @@ for s in access error; do
         && ok "$s log: no domain-shaped token survives, in any line shape" \
         || bad "$s log: destination still written: $leaked"
 
-    # Destination IPs too. Client IPs are allowed, so check the known ones by value.
     leaked=""
     for dest in 157.240.196.40 157.240.196.63 2a00:1450::200e 8.8.8.8 intranet; do
         grep -qF "$dest" "$WORK/$s.out" && leaked="$leaked $dest"
@@ -115,26 +118,54 @@ for s in access error; do
     [ -z "$leaked" ] \
         && ok "$s log: no destination IP or bare hostname survives either" \
         || bad "$s log: destination still written:$leaked"
+
+    # The client. With the user still on the access line, a client address in
+    # either stream would pair the two: on the same line, or through a
+    # timestamp a few microseconds away.
+    leaked=""
+    for client in 89.196.4.82 5.160.12.7 178.176.84.148 2001:db8::7 172.27.0.2; do
+        grep -qF "$client" "$WORK/$s.out" && leaked="$leaked $client"
+    done
+    [ -z "$leaked" ] \
+        && ok "$s log: no client address survives, in any notation" \
+        || bad "$s log: client address still written:$leaked"
 done
 
-grep -q ' accepted - \[vless-xhttp-reality -> direct\] email: alice@moav$' "$WORK/access.out" \
-    && ok "an accepted line keeps its shape with the destination blanked" \
-    || bad "the accepted line lost more than its destination"
+# Whatever the fixture forgot: nothing shaped like an IP address is left on a
+# line that belongs to a connection. Only xray's own listeners are.
+leaked=$(grep -E '([0-9]{1,3}\.){3}[0-9]{1,3}|[0-9A-Fa-f]{1,4}(:[0-9A-Fa-f]{0,4}){3,}' "$WORK/access.out" \
+         | grep -vE '^[0-9/]+ [0-9:]+\.[0-9]+ from - (accepted|rejected) ' | head -3)
+[ -z "$leaked" ] && ! grep -E ' from [^-]' "$WORK/access.out" >/dev/null \
+    && ok "access log: no address of any kind is left, and every 'from' reads '-'" \
+    || bad "access log: an address is still written: $leaked"
+leaked=$(grep -vE '\] [A-Za-z0-9/_-]+: (listening |Xray [^ ]+ started)' "$WORK/error.out" \
+         | sed 's/^[0-9/]* [0-9:.]* //' \
+         | grep -E '([0-9]{1,3}\.){3}[0-9]{1,3}|[0-9A-Fa-f]{1,4}(:[0-9A-Fa-f]{0,4}){3,}' | head -3)
+[ -z "$leaked" ] \
+    && ok "console log: no address is left outside xray's own startup lines" \
+    || bad "console log: an address is still written: $leaked"
 
-# --- what the exporter and the operator need must survive ----------------------
-# Scrubbing too hard is the other failure: it silently empties the dashboards.
-grep -q 'from 89.196.4.82:20159 accepted' "$WORK/access.out" \
-    && grep -q 'from tcp:89.196.4.82:20170 accepted' "$WORK/access.out" \
-    && grep -q 'from \[2001:db8::7\]:5555 accepted' "$WORK/access.out" \
-    && ok "the client address is kept, in each notation (country needs it)" \
-    || bad "the client address was scrubbed; connections would all count as XX"
+# The pairing itself: a line that names a user names nothing else.
+paired=$(grep 'email: ' "$WORK/access.out" \
+         | grep -vcE '^[0-9/]+ [0-9:.]+ from - accepted - \[[^]]+\] email: [^ ]+@moav$')
+[ "$paired" -eq 0 ] && [ "$(grep -c 'email: ' "$WORK/access.out")" -eq 7 ] \
+    && ok "every line that names a user reads 'from - accepted -' (7 of 7)" \
+    || bad "$paired user line(s) carry more than the user, the inbound and the outbound"
+
+grep -q ' from - accepted - \[vless-xhttp-reality -> direct\] email: alice@moav$' "$WORK/access.out" \
+    && ok "an accepted line keeps its shape with the client and the destination blanked" \
+    || bad "the accepted line lost its shape"
+
+# --- what the operator needs must survive ---------------------------------------
+# Scrubbing too hard is the other failure: a log nobody can debug from.
 grep -q 'email: alice@moav' "$WORK/access.out" && grep -q 'email: john.doe@moav' "$WORK/access.out" \
-    && ok "the user is kept, a dotted name included (per-user counting needs it)" \
-    || bad "the user was scrubbed; per-user metrics would go empty"
-grep -q 'from 178.176.84.148:51764 rejected  proxy/vless/encoding: invalid request user id' "$WORK/access.out" \
-    && grep -q 'invalid request from 178.176.84.148:51764 >' "$WORK/error.out" \
-    && ok "a rejected client is still named, with the reason" \
-    || bad "the rejection lost its client or its reason; probing is undebuggable"
+    && grep -q '\[vless-xdns -> direct\] email: john.doe@moav' "$WORK/access.out" \
+    && ok "the user, the inbound and the outbound are kept (a dotted name included)" \
+    || bad "the user or the route was scrubbed; the log says nothing about who connects"
+grep -q 'from - rejected  proxy/vless/encoding: invalid request user id' "$WORK/access.out" \
+    && grep -q 'invalid request from - > proxy/vless/encoding: invalid request user id' "$WORK/error.out" \
+    && ok "a rejection keeps its reason, without the client address" \
+    || bad "the rejection lost its reason; probing is undebuggable"
 grep -q 'listening tcp on 127.0.0.1:10085' "$WORK/error.out" \
     && grep -q 'listening tcp for XHTTP on 0.0.0.0:2096' "$WORK/error.out" \
     && grep -q 'core: Xray 26.11.9 started' "$WORK/error.out" \
@@ -147,53 +178,25 @@ grep -q '\[4114514345\] proxy/freedom: connection opened to -, local endpoint -,
     && ok "a connection line keeps its session id, its verb and the failure reason" \
     || bad "scrubbing took the reason with the address"
 
-# --- the exporter must count the same before and after -------------------------
-# The exporter reads the user and the client address from the access log. Run
-# its own parser over the raw lines and over the scrubbed ones: every number it
-# derives has to be the same. geoip is stubbed to answer with the address
-# itself, so a blanked or altered client address shows up as a different key.
-cat > "$WORK/geoip.py" <<'PY'
-class GeoIPLookup:
-    def lookup(self, ip):
-        return "ip-" + str(ip)
-PY
-out=$(python3 - "$EXPORTER" "$WORK" <<'PY'
-import importlib.util, json, sys
-exporter, work = sys.argv[1], sys.argv[2]
-sys.path.insert(0, work)
-
-def count(path):
-    spec = importlib.util.spec_from_file_location("xray_exporter", exporter)
-    m = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(m)
-    for line in open(path):
-        # the same gate tail_access_log() applies before parsing
-        if "accepted" in line and "moav" in line:
-            m.parse_log_line(line)
-    return {"user_connections": dict(m.user_connections),
-            "country_connections": dict(m.country_connections),
-            "user_country": dict(m.user_country),
-            "users_seen": sorted(m.user_last_seen)}
-
-raw, scrubbed = count(work + "/access.raw"), count(work + "/access.out")
-print("SAME=%s" % (raw == scrubbed))
-print("ALICE=%s" % scrubbed["user_connections"].get("alice"))
-print("USERS=%s" % ",".join(scrubbed["users_seen"]))
-print("GEO=%s" % scrubbed["user_country"].get("alice"))
-if raw != scrubbed:
-    print("RAW=" + json.dumps(raw, sort_keys=True))
-    print("SCRUBBED=" + json.dumps(scrubbed, sort_keys=True))
-PY
-)
-grep -q '^SAME=True$' <<<"$out" \
-    && ok "the exporter derives identical counts from the raw and the scrubbed log" \
-    || bad "scrubbing changed a metric: $(tr '\n' ' ' <<<"$out")"
-grep -q '^ALICE=4$' <<<"$out" && grep -q '^USERS=alice,carol,john.doe$' <<<"$out" \
-    && ok "per-user connections are counted from the scrubbed log (alice: 4 of 4)" \
-    || bad "per-user connection counts are wrong after scrubbing: $(tr '\n' ' ' <<<"$out")"
-grep -q '^GEO=ip-89.196.4.82$' <<<"$out" \
-    && ok "the client address still reaches the country lookup" \
-    || bad "the country lookup no longer gets the client address"
+# --- counted first, scrubbed second ----------------------------------------------
+# The scrubbed log cannot feed a per-country or a per-site count any more, so
+# the access stream is counted while it is still raw. The counter's only output
+# is the scrubber's input: nothing it does can put a raw line on disk.
+FN=$(sed -n '/^account_and_scrub() {/,/^}/p' "$ENTRY")
+grep -q 'python3 "$LOGSTATS" "$1" | line_awk -v stream=access "$SCRUB_PROG"' <<<"$FN" \
+    && ok "the access stream is counted (logstats.py) and then scrubbed, in that order" \
+    || bad "the access pipeline is not count-then-scrub: $FN"
+sed -n '/^start_scrubber() {/,/^}/p' "$ENTRY" \
+    | grep -q 'account_and_scrub "$LOGSTATS_SNAPSHOT" < "$2" >> "$3"' \
+    && ok "only the scrubbed side of that pipeline is appended to the access log" \
+    || bad "the access log is not written from the count-then-scrub pipeline"
+grep -q 'LOGSTATS_SNAPSHOT="$METRICS_STATE_DIR/xray-logstats.json"' "$ENTRY" \
+    && grep -q '"xray-logstats.json"' "$EXPORTER" \
+    && ok "the counts are published as a snapshot on the metrics volume, which the exporter reads" \
+    || bad "the exporter and the entrypoint disagree on where the counts are published"
+! grep -qE 'xray-access\.log|tail_access_log|geoip' "$EXPORTER" \
+    && ok "the exporter no longer reads the access log or resolves an address" \
+    || bad "the exporter still reads the access log or does GeoIP itself"
 
 # --- traffic counters never come from a log ------------------------------------
 # Per-inbound and per-user bytes are read from the stats API on loopback and
@@ -202,10 +205,9 @@ grep -q 'xray api statsquery -s 127.0.0.1:10085 -pattern "$_pattern"' "$ENTRY" \
     && grep -q 'for _pattern in user inbound' "$ENTRY" \
     && ok "byte counters are published from the stats API (127.0.0.1:10085)" \
     || bad "the stats snapshots are no longer published from the stats API"
-out=$(python3 - "$EXPORTER" "$WORK" <<'PY'
+out=$(python3 - "$EXPORTER" <<'PY'
 import importlib.util, sys
-exporter, work = sys.argv[1], sys.argv[2]
-sys.path.insert(0, work)
+exporter = sys.argv[1]
 spec = importlib.util.spec_from_file_location("xray_exporter", exporter)
 m = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(m)
@@ -237,6 +239,10 @@ grep -q 'sleep 3600; done ) <> "$RAW_ACCESS" 3<> "$RAW_ERROR"' "$ENTRY" \
 grep -q 'Cleared the pre-scrub access log' "$ENTRY" \
     && ok "an upgrade clears the access log written before scrubbing existed" \
     || bad "the pre-scrub access log survives the upgrade that fixed it"
+grep -q '_access_sink="none"' "$ENTRY" \
+    && grep -q 'if \[ -n "$_probe_stats" \]; then' "$ENTRY" \
+    && ok "if the counter cannot run, xray writes no access log (never an uncounted or a raw one)" \
+    || bad "without the counter the access log would still be written"
 sed -n '/^start_scrubber() {/,/^}/p' "$ENTRY" | grep -q 'sleep 1' \
     && ok "a scrubber is restarted if it dies (a full pipe blocks xray)" \
     || bad "no restart loop around the scrubber"
@@ -246,52 +252,63 @@ grep -q '{access: "none", loglevel: "none"}' "$ENTRY" \
 
 # The pre-scrub check must fire on a raw log and stay quiet on a scrubbed one,
 # or every restart would throw the log away.
-CHECK=$(grep -o "grep -q '[^']*' \"\$ACCESS_LOG\"" "$ENTRY" | head -1 | sed "s/^grep -q '//; s/' \"\$ACCESS_LOG\"\$//")
+CHECK=$(grep -o "grep -qE '[^']*' \"\$ACCESS_LOG\"" "$ENTRY" | head -1 | sed "s/^grep -qE '//; s/' \"\$ACCESS_LOG\"\$//")
 if [ -z "$CHECK" ]; then
     bad "could not find the pre-scrub check in the entrypoint"
 else
-    grep -q "$CHECK" "$WORK/access.raw" && ! grep -q "$CHECK" "$WORK/access.out" \
+    grep -qE "$CHECK" "$WORK/access.raw" && ! grep -qE "$CHECK" "$WORK/access.out" \
         && ok "the pre-scrub check matches a raw log and not a scrubbed one" \
         || bad "the pre-scrub check cannot tell a raw log from a scrubbed one"
+    # A log from the first version of the scrubber kept the client address.
+    printf '%s\n' '2026/12/09 01:36:58.960489 from 172.27.0.3:34544 accepted - [vless-xhttp-reality -> direct] email: alice@moav' \
+        | grep -qE "$CHECK" \
+        && ok "a log that still holds client addresses is cleared too" \
+        || bad "a log scrubbed of destinations only would be kept, client addresses and all"
 fi
 
 # --- a line must not wait for a full block --------------------------------------
-# The scrubber reads a FIFO that the writer never closes. An awk that reads a
-# pipe a block at a time (mawk does, 4 KB) would hold a quiet server's log and
-# its per-user counters back by several connections. Run the shipped wrapper
-# with one line held in an open FIFO, on the awk installed here and on mawk
-# when there is one.
+# The pipeline reads a FIFO that the writer never closes. A stage that reads a
+# pipe a block at a time (mawk does, 4 KB; a buffered Python reader would too)
+# would hold a quiet server's log and its counters back by several
+# connections. Run the shipped count-then-scrub function with one line held in
+# an open FIFO, on the awk installed here and on mawk when there is one: the
+# scrubbed line has to be written and the connection counted at once.
 WRAPPER=$(sed -n '/^if awk -W version/,/^fi$/p' "$ENTRY")
 one_line() {    # <label> [dir to put first on PATH]
-    local dir="$WORK/lag-$1" seen="" scrubber writer
+    local dir="$WORK/lag-$1" seen="" pipeline writer
     mkdir -p "$dir"; mkfifo "$dir/raw"
     (
         [ -n "${2:-}" ] && PATH="$2:$PATH"
         eval "$WRAPPER"
-        line_awk -v stream=access "$PROG" < "$dir/raw" > "$dir/out"
+        eval "$FN"
+        # shellcheck disable=SC2034  # read by the function eval'd above
+        SCRUB_PROG="$PROG"
+        export PYTHONPATH="$ROOT/exporters/lib" XRAY_LOGSTATS_INTERVAL=0.2
+        account_and_scrub "$dir/snap.json" < "$dir/raw" > "$dir/out" 2>/dev/null
     ) &
-    scrubber=$!
+    pipeline=$!
     # The writer keeps the FIFO open, as xray does: no EOF to flush on.
-    ( printf '%s\n' '2026/12/09 01:25:49.618644 from 89.196.4.82:20159 accepted tcp:example.org:443 [in -> direct] email: alice@moav'; sleep 5 ) > "$dir/raw" &
+    ( printf '%s\n' '2026/12/09 01:25:49.618644 from 89.196.4.82:20159 accepted tcp:example.org:443 [in -> direct] email: alice@moav'; exec sleep 5 ) > "$dir/raw" &
     writer=$!
     for _ in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15; do
-        [ -s "$dir/out" ] && { seen=1; break; }
+        [ -s "$dir/out" ] && grep -q '"alice": 1' "$dir/snap.json" 2>/dev/null && { seen=1; break; }
         sleep 0.2
     done
-    kill "$writer" "$scrubber" 2>/dev/null; wait "$writer" "$scrubber" 2>/dev/null
-    [ -n "$seen" ] && grep -q 'accepted - \[in -> direct\] email: alice@moav$' "$dir/out"
+    # Closing the FIFO ends the pipeline; wait for it so nothing outlives the test.
+    kill "$writer" 2>/dev/null; wait "$writer" "$pipeline" 2>/dev/null
+    [ -n "$seen" ] && grep -q 'from - accepted - \[in -> direct\] email: alice@moav$' "$dir/out"
 }
-if [ -z "$WRAPPER" ]; then
-    bad "could not find the line_awk wrapper in the entrypoint"
+if [ -z "$WRAPPER" ] || [ -z "$FN" ]; then
+    bad "could not find the line_awk wrapper or account_and_scrub in the entrypoint"
 else
     one_line system \
-        && ok "a single line is scrubbed and written at once" \
-        || bad "a single line sat in the read buffer; per-user metrics would lag"
+        && ok "a single line is counted, scrubbed and written at once" \
+        || bad "a single line sat in a read buffer; the log and the counters would lag"
     if command -v mawk >/dev/null 2>&1; then
         mkdir -p "$WORK/mawk-bin"; ln -s "$(command -v mawk)" "$WORK/mawk-bin/awk"
         one_line mawk "$WORK/mawk-bin" \
-            && ok "under mawk a single line is scrubbed and written at once" \
-            || bad "under mawk a single line sat in the read buffer; per-user metrics would lag"
+            && ok "under mawk a single line is counted, scrubbed and written at once" \
+            || bad "under mawk a single line sat in a read buffer; the log and the counters would lag"
     else
         ok "skipped: mawk is not installed here, so the block-read case cannot be run"
     fi

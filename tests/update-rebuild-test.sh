@@ -91,9 +91,17 @@ must_queue "the MahsaNet exporter"   mahsanet-exporter   "exporters/mahsanet/mai
 must_queue "the Lantern exporter"    lantern-exporter    "exporters/lantern/main.py"
 # exporters/lib is COPYed into five images; it mapped to a "lib-exporter" that
 # does not exist, so a fix to the site or geoip module never reached a container.
-for svc in singbox-exporter xray-exporter wireguard-exporter amneziawg-exporter lantern-exporter; do
+# One of the five is xray itself, not its exporter: the access log is counted
+# per country and per site inside the xray container, before it is scrubbed.
+for svc in singbox-exporter xray wireguard-exporter amneziawg-exporter lantern-exporter; do
     must_queue "a shared exporter module"  "$svc"  "exporters/lib/sitestats.py"
 done
+must_queue "the xray access-log counter"  xray  "exporters/xray/logstats.py"
+case " $(queued_for "exporters/xray/logstats.py") " in
+    *" xray-exporter "*) bad "the access-log counter queued xray-exporter, which does not carry it" ;;
+    *)                   ok  "the access-log counter does not queue a needless xray-exporter build" ;;
+esac
+must_queue "the xray exporter itself"     xray-exporter  "exporters/xray/main.py"
 # But a path whose service is NOT in compose (deleted/unknown) must not be
 # suggested -- a needless build can OOM a 1 GB VPS. Regression: #295 deleted an
 # exporter yet the deletion diff still prompted `moav build <it>`.

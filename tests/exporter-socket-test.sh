@@ -82,12 +82,17 @@ grep -q 'moav_metrics:/var/lib/moav-metrics:ro' "$C" \
     && ok "exporters mount moav_metrics read-only" \
     || bad "exporters do not mount moav_metrics read-only"
 
-# xray publishes its ACCESS log to the shared volume (its error log still goes to
-# stdout, so `moav logs xray` is unchanged) and caps it from the same loop that
-# publishes stats -- no separate rotation process.
+# xray's ACCESS log goes to the shared volume (its error log still goes to
+# stdout, so `moav logs xray` is unchanged) and is capped from the same loop
+# that publishes stats -- no separate rotation process. The exporter's event
+# source is the logstats snapshot the entrypoint publishes next to it.
 grep -q '"access": "/var/lib/moav-metrics/xray-access.log"' "$ROOT/configs/xray/config.json.template" \
     && ok "xray writes its access log to the shared volume" \
-    || bad "xray access log is not published — its exporter has no event source"
+    || bad "xray access log is not published"
+grep -q 'LOGSTATS_SNAPSHOT="$METRICS_STATE_DIR/xray-logstats.json"' "$ROOT/scripts/xray-entrypoint.sh" \
+    && grep -q 'def read_logstats' "$ROOT/exporters/xray/main.py" \
+    && ok "xray publishes per-user/country/site counts as a snapshot, which its exporter reads" \
+    || bad "the xray exporter has no event source for its log-derived series"
 grep -q '"loglevel"' "$ROOT/configs/xray/config.json.template" \
     && ok "xray error log still goes to stdout (moav logs xray unaffected)" \
     || bad "xray loglevel missing — check the log block"
@@ -98,14 +103,21 @@ grep -q 'publish_stats' "$ROOT/scripts/xray-entrypoint.sh" \
     && ok "xray publishes stats snapshots for its exporter" \
     || bad "xray no longer publishes stats snapshots"
 
-# What reaches that access log is scrubbed first, and the exporter has to count
-# the same from it. tests/xray-log-scrub-test.sh holds those cases; it is run
-# from here so CI covers it through this step.
+# What reaches that access log is counted first and scrubbed second, and the
+# counts have to equal the raw log's. tests/xray-log-scrub-test.sh (what is
+# left on disk) and tests/xray-logstats-test.sh (the counts) hold those cases;
+# they are run from here so CI covers them through this step.
 if _scrub_out=$(bash "$ROOT/tests/xray-log-scrub-test.sh" 2>&1); then
     ok "xray log scrubbing suite passes (tests/xray-log-scrub-test.sh)"
 else
     bad "xray log scrubbing suite failed:"
     grep 'FAIL' <<<"$_scrub_out" | sed 's/^/        /'
+fi
+if _stats_out=$(bash "$ROOT/tests/xray-logstats-test.sh" 2>&1); then
+    ok "xray log accounting suite passes (tests/xray-logstats-test.sh)"
+else
+    bad "xray log accounting suite failed:"
+    grep 'FAIL' <<<"$_stats_out" | sed 's/^/        /'
 fi
 
 # xray runs as a NON-ROOT user, and a named volume only inherits image ownership
