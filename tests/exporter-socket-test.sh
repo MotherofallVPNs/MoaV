@@ -98,6 +98,16 @@ grep -q 'publish_stats' "$ROOT/scripts/xray-entrypoint.sh" \
     && ok "xray publishes stats snapshots for its exporter" \
     || bad "xray no longer publishes stats snapshots"
 
+# What reaches that access log is scrubbed first, and the exporter has to count
+# the same from it. tests/xray-log-scrub-test.sh holds those cases; it is run
+# from here so CI covers it through this step.
+if _scrub_out=$(bash "$ROOT/tests/xray-log-scrub-test.sh" 2>&1); then
+    ok "xray log scrubbing suite passes (tests/xray-log-scrub-test.sh)"
+else
+    bad "xray log scrubbing suite failed:"
+    grep 'FAIL' <<<"$_scrub_out" | sed 's/^/        /'
+fi
+
 # xray runs as a NON-ROOT user, and a named volume only inherits image ownership
 # while it is EMPTY. Sharing moav_metrics with the root wireguard container (which
 # writes to it immediately) left it root-owned, and xray died with exit 23,

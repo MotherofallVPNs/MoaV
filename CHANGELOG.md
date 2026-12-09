@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Security
+- **Xray wrote every user's destinations to disk; it no longer does.** Its access log (`xray-access.log` on the `moav_xray_metrics` volume) put the destination on one line with the user and the client address, for every connection, and its own log, the one `moav logs xray` shows and Docker keeps, repeated the destination a few microseconds apart. sing-box's log has been scrubbed since [#297](https://github.com/MotherofallVPNs/MoaV/issues/297); Xray's was not. Both streams now pass through a FIFO on tmpfs and only the scrubbed text is written: an access line keeps its time, client address, inbound, outbound and user and reads `accepted -` where the destination was, and a connection's lines on the console read `received request for -`, `dialing TCP to -`, `lookup - on -: no such host`. Startup lines, rejected clients and failure reasons are unchanged. The access log from before the upgrade is cleared on the first start. If the scrubber cannot start, Xray logs nothing instead of logging raw.
+  - **Metrics are unchanged.** Per-inbound and per-user bytes come from Xray's stats API and never touched a log. Connections per user, active users and country are counted from the access log's user and client address, which stay, as they do in sing-box's log; the destination was read by nothing. The exporter needs no rebuild.
+  - **Applying it.** `moav update`, then `moav apply`. By hand: `moav build xray`, then `moav restart xray`. Recreating the container also drops the console log Docker kept for the old one.
+
 ## [2.6.0-rc.1] - 2026-12-07
 
 This is the Lantern pre-release. It carries everything in 2.5.2 and adds the native lantern-box bearer (experimental, off by default), MahsaNet donation monitoring, per-user sing-box traffic, and pinned-SHA256 checksums for every downloaded build artifact. It is cut from `dev` so Lantern can be discussed and tested without waiting on the 2.5.x line. `moav update`, then `moav apply`.
