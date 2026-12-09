@@ -848,6 +848,9 @@ services:
       - moav_xray_metrics:/var/lib/moav-metrics
       - ./configs/xray:/etc/xray:ro
       - moav_state:/state:ro
+      # The access log is counted per client country in this container, before
+      # it is scrubbed. Same database and path as the exporters.
+      - moav_geoip:/geoip:ro
     environment:
       - TZ=${TZ:-UTC}
       # Go >= 1.24 listens with MPTCP by default; keep it off on every Go
@@ -855,6 +858,12 @@ services:
       - GODEBUG=multipathtcp=0
       # Default on: tunneled traffic may not reach private/infra ranges.
       - EGRESS_ISOLATION=${EGRESS_ISOLATION:-on}
+      # #297: destination stats, aggregated and k-anonymous. Off by default.
+      # The same settings the sing-box exporter reads.
+      - ENABLE_SITE_ANALYTICS=${ENABLE_SITE_ANALYTICS:-false}
+      - SITE_ANALYTICS_MIN_CLIENTS=${SITE_ANALYTICS_MIN_CLIENTS:-5}
+      - SITE_ANALYTICS_TOP_N=${SITE_ANALYTICS_TOP_N:-50}
+      - SITE_ANALYTICS_BUCKET_SECONDS=${SITE_ANALYTICS_BUCKET_SECONDS:-3600}
     healthcheck:
       # `xray run -test` parses config and exits 0; `xray test` does not exist (#117).
       test: ["CMD", "/usr/local/bin/xray", "run", "-test", "-c", "/etc/xray/config.json"]
@@ -1283,7 +1292,9 @@ services:
       - monitoring
       - all
 
-  # Xray User Exporter - parses Xray logs for XHTTP user connection metrics
+  # Xray User Exporter - renders the snapshots the xray container publishes
+  # (stats API bytes, and the per-user/country/site counts taken from the
+  # access log before it is scrubbed). It sees no address and no destination.
   xray-exporter:
     build:
       context: ./exporters
@@ -1295,7 +1306,8 @@ services:
       - moav_net
     volumes:
       - moav_xray_metrics:/var/lib/moav-metrics:ro   # replaces the raw Docker socket
-      - moav_geoip:/geoip:ro
+      # Lifetime counters (exporters/lib/lifetime.py), so a restart does not zero them.
+      - moav_exporter_state:/var/lib/moav-exporter-state
     environment:
       - TZ=${TZ:-UTC}
     expose:

@@ -499,8 +499,12 @@ check_source_rebuilds() {
         case "$f" in
             dns-router/*)                   svc="dns-router" ;;
             admin/*)                        svc="admin" ;;
-            # Shared modules, COPYed into each of these images.
-            exporters/lib/*)                svc="singbox-exporter xray-exporter wireguard-exporter amneziawg-exporter lantern-exporter" ;;
+            # Shared modules, COPYed into each of these images. xray, not its
+            # exporter: the access log is counted inside the xray container.
+            # Only the two exporters that keep lifetime counters carry this one.
+            exporters/lib/lifetime.py)      svc="singbox-exporter xray-exporter" ;;
+            exporters/lib/*)                svc="singbox-exporter xray wireguard-exporter amneziawg-exporter lantern-exporter" ;;
+            exporters/xray/logstats.py)     svc="xray" ;;
             exporters/*/*)                  svc="${f#exporters/}"; svc="${svc%%/*}-exporter" ;;
             scripts/conduit-entrypoint.sh)  svc="psiphon-conduit" ;;   # name mismatch
             dockerfiles/Dockerfile.psiphon) svc="psiphon-conduit" ;;   # name mismatch
