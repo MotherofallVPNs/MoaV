@@ -64,7 +64,10 @@ RUN --mount=type=bind,source=dockerfiles/fetch-verified.sh,target=/pins/fetch-ve
 # Runtime stage
 FROM alpine:3.24
 
-RUN apk add --no-cache bash ca-certificates jq tzdata
+# python3 + maxminddb run logstats.py: the access log is counted per user,
+# country and site in this container, before it is scrubbed, so the raw line
+# never leaves it (see scripts/xray-entrypoint.sh).
+RUN apk add --no-cache bash ca-certificates jq tzdata python3 py3-maxminddb
 
 COPY --from=builder /xray /usr/local/bin/xray
 RUN chmod +x /usr/local/bin/xray
@@ -83,9 +86,11 @@ RUN mkdir -p /etc/xray /state /var/lib/moav-metrics \
 
 COPY scripts/xray-entrypoint.sh /entrypoint.sh
 COPY scripts/lib/egress-isolation.sh /egress-isolation.sh
-# Explicit modes: xray runs as `moav`, which must be able to read both files
+# The access-log counter and the two modules it shares with the exporters.
+COPY exporters/xray/logstats.py exporters/lib/geoip.py exporters/lib/sitestats.py /app/
+# Explicit modes: xray runs as `moav`, which must be able to read these files
 # whatever umask the checkout was made under.
-RUN chmod 755 /entrypoint.sh && chmod 644 /egress-isolation.sh
+RUN chmod 755 /entrypoint.sh && chmod 644 /egress-isolation.sh && chmod 644 /app/*.py
 
 EXPOSE 2096/tcp 5355/udp
 
