@@ -6,6 +6,7 @@ FROM python:3.15-alpine
 # (xray/logstats.py) and never reach this one.
 
 WORKDIR /app
+COPY lib/lifetime.py .
 COPY xray/main.py .
 # Explicit modes: the checkout may be owner-only (umask 077) and COPY keeps that.
 RUN chmod 644 /app/*.py

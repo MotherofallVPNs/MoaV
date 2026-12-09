@@ -1306,6 +1306,8 @@ services:
       - moav_net
     volumes:
       - moav_xray_metrics:/var/lib/moav-metrics:ro   # replaces the raw Docker socket
+      # Lifetime counters (exporters/lib/lifetime.py), so a restart does not zero them.
+      - moav_exporter_state:/var/lib/moav-exporter-state
     environment:
       - TZ=${TZ:-UTC}
     expose:
