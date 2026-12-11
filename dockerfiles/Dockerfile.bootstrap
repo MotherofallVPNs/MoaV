@@ -26,7 +26,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
 # Install sing-box for key generation (download binary directly to avoid
 # pulling the full container image, which hangs in censored networks).
 # The tarball is checked against the sha256 pinned in dockerfiles/checksums/
-ARG SINGBOX_VERSION=1.14.6
+ARG SINGBOX_VERSION=1.14.9
 RUN --mount=type=bind,source=dockerfiles/fetch-verified.sh,target=/pins/fetch-verified.sh \
     --mount=type=bind,source=dockerfiles/checksums/sing-box.sha256,target=/pins/sing-box.sha256 \
     ARCH=$(case "$(uname -m)" in x86_64) echo amd64;; aarch64) echo arm64;; armv7l) echo armv7;; *) echo amd64;; esac) && \
