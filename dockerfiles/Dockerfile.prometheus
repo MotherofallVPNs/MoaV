@@ -7,7 +7,7 @@
 
 FROM alpine:3.24
 
-ARG PROMETHEUS_VERSION=3.16.0
+ARG PROMETHEUS_VERSION=3.17.0
 # Set by BuildKit to the build platform; no default, or an arm64 host would get amd64.
 ARG TARGETARCH
 
