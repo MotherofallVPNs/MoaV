@@ -362,7 +362,7 @@ services:
   # CERTBOT: TLS certificate management
   # ===========================================================================
   certbot:
-    image: ${IMAGE_CERTBOT:-certbot/certbot:v5.10.0@sha256:c5698da859429ccee0fcc299a8000368198222d1f9e789ab6e388b491e8ce06d}
+    image: ${IMAGE_CERTBOT:-certbot/certbot:v5.12.1@sha256:413b8d8eecba42541b89c2e0fa9bcc858ac110447371a7f4fd79b789283344dc}
     container_name: moav-certbot
     depends_on:
       - decoy
@@ -408,7 +408,7 @@ services:
   # DECOY: Static website (served by sing-box fallback)
   # ===========================================================================
   decoy:
-    image: ${IMAGE_NGINX:-nginx:1.31.10-alpine@sha256:7fc0fb4af7bf006aeb31aea88069976060f8f0a0a86b667126742cc17f4e31ae}
+    image: ${IMAGE_NGINX:-nginx:1.31.11-alpine@sha256:25a0ee122bb000ec1286aa01f6dd34c8e01fb1a2c730e723398c513093cdc2c8}
     container_name: moav-decoy
     restart: unless-stopped
     logging: *default-logging
@@ -1090,7 +1090,7 @@ services:
   # Uses port 2083 (Cloudflare-supported HTTPS port)
   # Setup: Add DNS record grafana.yourdomain.xyz -> server IP (Cloudflare proxied, orange cloud)
   grafana-proxy:
-    image: ${IMAGE_NGINX:-nginx:1.31.10-alpine@sha256:7fc0fb4af7bf006aeb31aea88069976060f8f0a0a86b667126742cc17f4e31ae}
+    image: ${IMAGE_NGINX:-nginx:1.31.11-alpine@sha256:25a0ee122bb000ec1286aa01f6dd34c8e01fb1a2c730e723398c513093cdc2c8}
     container_name: moav-grafana-proxy
     restart: unless-stopped
     logging: *default-logging
@@ -1502,7 +1502,7 @@ services:
   # Uses curlimages/curl (~9 MB) instead of python:3.11-alpine (~50 MB).
   # curl + ca-certs + gunzip (busybox) all pre-installed; no apk needed.
   geoip-updater:
-    image: curlimages/curl:8.23.0@sha256:3fb7e13e5d179a845c97d78204f3f1064d1907037f26a3ebf91710571151fd93
+    image: curlimages/curl:8.24.0@sha256:7e4453d5b75226300a567e6b7b865d8c0da503d1550bbf5cd57849d69c8d9d4c
     container_name: moav-geoip-updater
     user: "0:0"  # curlimages/curl defaults to UID 100; need root to write mounted volume
     volumes:
@@ -1529,7 +1529,7 @@ services:
   # NOT the same as the db-ip mmdb above: that one is binary MaxMind format for
   # our Python exporters, and the two are not interchangeable.
   tor-geoip-updater:
-    image: curlimages/curl:8.23.0@sha256:3fb7e13e5d179a845c97d78204f3f1064d1907037f26a3ebf91710571151fd93
+    image: curlimages/curl:8.24.0@sha256:7e4453d5b75226300a567e6b7b865d8c0da503d1550bbf5cd57849d69c8d9d4c
     container_name: moav-tor-geoip-updater
     user: "0:0"  # same reason as geoip-updater: curlimages/curl is UID 100 and cannot write the volume
     entrypoint: ["/bin/sh"]
