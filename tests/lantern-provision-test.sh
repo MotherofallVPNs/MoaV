@@ -125,8 +125,9 @@ awk '$0 == "  client:" {c = 1; next} c && /^  [a-zA-Z0-9_-]+:$/ {exit} c' "$ROOT
 [ "$(grep -cF 'sed -i "s|^ENABLE_LANTERN=.*|ENABLE_LANTERN=true|" .env' "$E2E")" = 2 ] \
     && ok "e2e.yml enables Lantern in the main .env and in the domainless pass" \
     || bad "e2e.yml does not set ENABLE_LANTERN=true in both of its .env preparations"
-[ "$(grep -cF 'sed -i "s|^LANTERN_PROTOCOLS=.*|LANTERN_PROTOCOLS='"$PROTOCOLS"'|" .env' "$E2E")" = 2 ] \
-    && [ "$(grep -cF "grep -qx 'LANTERN_PROTOCOLS=$PROTOCOLS' .env" "$E2E")" = 2 ] \
+# e2e.yml writes the value quoted, so a multi-protocol .env survives `source` (#400).
+[ "$(grep -cF 'sed -i "s|^LANTERN_PROTOCOLS=.*|LANTERN_PROTOCOLS=\"'"$PROTOCOLS"'\"|" .env' "$E2E")" = 2 ] \
+    && [ "$(grep -cF "grep -qx 'LANTERN_PROTOCOLS=\"$PROTOCOLS\"' .env" "$E2E")" = 2 ] \
     && ok "e2e.yml names all five protocols in LANTERN_PROTOCOLS, in both .env preparations (algeneva is not in the default set)" \
     || bad "e2e.yml does not set LANTERN_PROTOCOLS to all five in both of its .env preparations: the gate would lose algeneva"
 grep -qxF 'LANTERN_PROTOCOLS=' "$ROOT/.env.example" \
