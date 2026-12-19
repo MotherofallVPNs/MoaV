@@ -173,8 +173,8 @@ jobs:
           # All five, by name. ALGeneva is opt-in (it has no TLS, so an empty
           # LANTERN_PROTOCOLS leaves it out); e2e names it so the gate still
           # covers every protocol the bearer can serve.
-          sed -i "s|^LANTERN_PROTOCOLS=.*|LANTERN_PROTOCOLS=shadowsocks samizdat reflex hysteria2 algeneva|" .env
-          grep -qx 'LANTERN_PROTOCOLS=shadowsocks samizdat reflex hysteria2 algeneva' .env \
+          sed -i "s|^LANTERN_PROTOCOLS=.*|LANTERN_PROTOCOLS=\"shadowsocks samizdat reflex hysteria2 algeneva\"|" .env
+          grep -qx 'LANTERN_PROTOCOLS="shadowsocks samizdat reflex hysteria2 algeneva"' .env \
             || { echo "::error::could not select all five Lantern protocols: .env.example has no LANTERN_PROTOCOLS line"; exit 1; }
           if [ "$E2E_DOMAINLESS_ONLY" = "true" ]; then
             # LAST, after every ENABLE_* edit above. `bootstrap --yes` starts the
@@ -257,7 +257,23 @@ jobs:
           # A previous run may have left the user behind (state is preserved for
           # cert reuse; re-bootstrap even regenerates its bundle). Revoke first
           # so `user add` runs cleanly — this also exercises the revoke path.
+          # The leftover bundle/state can be root-owned (written inside the
+          # container), which makes revoke's host-side `rm -rf` fail under
+          # `set -e` and leave the dir behind, so `user add` then refuses with
+          # "already exists". De-root-own any stale copy first (same remedy as
+          # the post-run chown below) so revoke can actually scrub it.
+          sudo chown -R "$(id -u):$(id -g)" outputs/bundles/e2e-test state/users/e2e-test 2>/dev/null || true
           ./moav.sh user revoke e2e-test 2>/dev/null || true
+          # Belt-and-suspenders: the chown can be a no-op when this runner has no
+          # passwordless sudo, in which case revoke still aborts mid-cleanup under
+          # `set -e` and the bundle survives. revoke has already scrubbed every
+          # service config by this point ([1/4]..[4/4] run before the file
+          # cleanup), so the only thing left to clear is the dir `user add`'s
+          # existence guard looks at. Remove it unconditionally — try as the
+          # runner first, fall back to sudo for root-owned leftovers — so
+          # provisioning always starts from a clean slate.
+          rm -rf outputs/bundles/e2e-test state/users/e2e-test 2>/dev/null \
+            || sudo rm -rf outputs/bundles/e2e-test state/users/e2e-test 2>/dev/null || true
           ./moav.sh user add e2e-test
           test -d outputs/bundles/e2e-test \
             || { echo "::error::user add did not produce outputs/bundles/e2e-test"; exit 1; }
@@ -866,8 +882,8 @@ jobs:
           # Lantern needs no domain: all five of its protocols run here too.
           # ALGeneva is opt-in, so name all five (an empty value serves four).
           sed -i "s|^ENABLE_LANTERN=.*|ENABLE_LANTERN=true|" .env
-          sed -i "s|^LANTERN_PROTOCOLS=.*|LANTERN_PROTOCOLS=shadowsocks samizdat reflex hysteria2 algeneva|" .env
-          grep -qx 'LANTERN_PROTOCOLS=shadowsocks samizdat reflex hysteria2 algeneva' .env \
+          sed -i "s|^LANTERN_PROTOCOLS=.*|LANTERN_PROTOCOLS=\"shadowsocks samizdat reflex hysteria2 algeneva\"|" .env
+          grep -qx 'LANTERN_PROTOCOLS="shadowsocks samizdat reflex hysteria2 algeneva"' .env \
             || { echo "::error::could not select all five Lantern protocols: .env.example has no LANTERN_PROTOCOLS line"; exit 1; }
           # LAST, after every ENABLE_* edit: `all` would have bootstrap start
           # trusttunnel + dns-router with nothing to serve (see Prepare .env).
