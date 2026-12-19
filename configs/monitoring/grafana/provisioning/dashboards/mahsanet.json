@@ -27,7 +27,7 @@
     {
       "id": 2,
       "type": "row",
-      "title": "MahsaServer: what mahsaserver.com reports for your donated configs",
+      "title": "MahsaServer: what mahsaserver.com reports for the donation API key",
       "collapsed": false,
       "gridPos": {
         "h": 1,
@@ -263,7 +263,7 @@
       "id": 6,
       "type": "stat",
       "title": "Mean health (now)",
-      "description": "Mean of health_status_percent over the configs that report a number, as MahsaServer's checker scores them. Configs with no score yet are left out, not counted as zero.",
+      "description": "Mean of health_status_percent over the configs that report a number, as MahsaServer's checker scores them. Configs with no score are left out rather than counted as zero, so the tile goes blank instead of falling to 0 when nothing is scored. It reads not reported at present: MahsaServer has moved health_status_percent to an object and sends an empty one for every config, so moav_mahsanet_health_reported_configs is 0 and there is no mean to take. That is an upstream change, not a fault on this server, and not a broken query; the number comes back once MahsaServer scores configs again and the exporter reads the new shape.",
       "datasource": {
         "type": "prometheus",
         "uid": "prometheus"
@@ -298,7 +298,7 @@
               }
             ]
           },
-          "noValue": "n/a",
+          "noValue": "not reported",
           "decimals": 1
         },
         "overrides": []
@@ -394,7 +394,7 @@
       "id": 8,
       "type": "stat",
       "title": "Served (selected range)",
-      "description": "How much num_consumed grew in the selected time range, summed over 5-minute steps. Only growth is counted: a config deleted inside the range does not subtract what it had been served. Reads n/a until the exporter has been running for part of the range.",
+      "description": "How much num_consumed grew in the selected time range, summed over 5-minute steps. Only growth is counted: a config deleted inside the range does not subtract what it had been served. Reads n/a until the exporter has been running for part of the range. A 5-minute step is counted only when MahsaServer returned its full config list at both ends of that step (configs_fetched equal to configs_reported). Paging often comes back short, which drops the summed num_consumed by millions for one poll and restores it on the next; counting those steps would add the missing configs' whole lifetime totals to this tile. Steps around a short page are therefore left out, so this is a slight undercount rather than a large overcount.",
       "datasource": {
         "type": "prometheus",
         "uid": "prometheus"
@@ -446,7 +446,7 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "sum(sum_over_time((moav_mahsanet_consumed - last_over_time(moav_mahsanet_consumed[15m] offset 5m) >= 0)[$__range:5m]))",
+          "expr": "sum(sum_over_time(((moav_mahsanet_consumed - last_over_time(moav_mahsanet_consumed[15m] offset 5m) >= 0) and on (instance, job) (moav_mahsanet_configs_fetched == moav_mahsanet_configs_reported) and on (instance, job) (last_over_time(moav_mahsanet_configs_fetched[15m] offset 5m) == last_over_time(moav_mahsanet_configs_reported[15m] offset 5m)))[$__range:5m]))",
           "refId": "A",
           "instant": true
         }
@@ -580,7 +580,7 @@
       "id": 10,
       "type": "timeseries",
       "title": "Times served, by protocol",
-      "description": "Growth of num_consumed in each interval, by protocol: how often MahsaServer handed out this server's configs. Hand-outs, not bytes and not people. The protocol comes from the donations ledger, or from the link's scheme for a config the ledger does not record. The interval follows the time range and is never shorter than the 5-minute poll. The legend totals the selected range.",
+      "description": "Growth of num_consumed in each interval, by protocol: how often MahsaServer handed out configs on this donation account. Hand-outs, not bytes and not people. The protocol comes from the donations ledger, or from the link's scheme for a config the ledger does not record. The interval follows the time range and is never shorter than the 5-minute poll. The legend totals the selected range. An interval is counted only when MahsaServer returned its full config list at both ends of it (configs_fetched equal to configs_reported). Paging often comes back short, which drops the summed num_consumed by millions for one poll and restores it on the next; counting that rebound put bars of several million beside real ones of about a thousand and flattened the chart. Intervals around a short page are left out instead, so expect occasional gaps and a slight undercount.",
       "datasource": {
         "type": "prometheus",
         "uid": "prometheus"
@@ -657,7 +657,7 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "sum by (protocol) (moav_mahsanet_consumed - last_over_time(moav_mahsanet_consumed[15m] offset $__interval) >= 0)",
+          "expr": "sum by (protocol) ((moav_mahsanet_consumed - last_over_time(moav_mahsanet_consumed[15m] offset $__interval) >= 0) and on (instance, job) (moav_mahsanet_configs_fetched == moav_mahsanet_configs_reported) and on (instance, job) (last_over_time(moav_mahsanet_configs_fetched[15m] offset $__interval) == last_over_time(moav_mahsanet_configs_reported[15m] offset $__interval)))",
           "refId": "A",
           "legendFormat": "{{protocol}}"
         }
@@ -669,7 +669,7 @@
       "id": 11,
       "type": "timeseries",
       "title": "Mean health, by protocol",
-      "description": "Mean health_status_percent per protocol over time, over the configs that report a number. A protocol falling while the others hold usually means that transport is being blocked.",
+      "description": "Mean health_status_percent per protocol over time, over the configs that report a number. A protocol falling while the others hold usually means that transport is being blocked. Empty at present for the same reason as the Mean health tile: MahsaServer sends health_status_percent as an empty object for every config, so no protocol has a score to average and the query returns no series. The lines return on their own once MahsaServer scores configs again and the exporter reads the new shape.",
       "datasource": {
         "type": "prometheus",
         "uid": "prometheus"
@@ -1005,8 +1005,8 @@
     {
       "id": 14,
       "type": "table",
-      "title": "Donated configs (now, 50 most served)",
-      "description": "One row per config MahsaServer lists, the 50 most served. Config is MahsaServer's own identifier for it, never the share link. User is the local user behind the config, from the donations ledger; it is empty for a config this server's ledger does not record. Health and Last check are MahsaServer's checker. Empty when there are more configs than MAHSANET_MAX_CONFIG_SERIES (500): the totals above still cover all of them.",
+      "title": "Configs on MahsaServer, top 50 by times served (now)",
+      "description": "The 50 configs with the highest num_consumed among those MahsaServer lists for this donation API key, as of the last poll. A snapshot: the time picker does not change it, and Served is MahsaServer's lifetime hand-out count for that config, not a count for the selected range. Config is MahsaServer's own identifier, never the share link. User is the local user who donated it, read from this server's donations ledger, and is blank for a config the ledger does not record: the donation API key is shared between servers, so this list covers the whole MahsaServer account rather than only what this server donated, which is what the Not in this server's ledger tile counts. Health and Last check come from MahsaServer's own checker, and Health stays blank while it sends no score. The whole table is empty whenever MahsaServer lists more configs than MAHSANET_MAX_CONFIG_SERIES (500), which it does at present: per-config series are dropped to bound cardinality, and only the aggregate panels above still cover every config.",
       "datasource": {
         "type": "prometheus",
         "uid": "prometheus"
@@ -1288,7 +1288,7 @@
       "id": 15,
       "type": "bargauge",
       "title": "Configs by MahsaServer status (now)",
-      "description": "Configs grouped by MahsaServer's status field, shown as it is sent. The field is undocumented and often empty, which reads as none.",
+      "description": "Configs grouped by MahsaServer's status field, shown as it is sent. The field is undocumented, and MahsaServer now sends it as an object holding last_run and its ISP report counts rather than a scalar, which the exporter cannot reduce to a label, so every config falls into other and this panel carries no information until the exporter reads the new shape.",
       "datasource": {
         "type": "prometheus",
         "uid": "prometheus"
