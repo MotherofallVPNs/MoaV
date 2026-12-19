@@ -57,14 +57,8 @@ cmd_update() {
                 echo "                        anything to apply: rebuild, refresh bundles,"
                 echo "                        recreate containers. Exits with its code."
                 echo ""
-                echo "An update only pulls the code. It NEVER rebuilds or restarts anything"
-                echo "on its own: that happens only when you pass --apply, or when you run"
-                echo "'moav apply' yourself afterwards. Running services keep their current"
-                echo "images until then. See 'moav apply --help'."
-                echo ""
-                echo "Environment:"
-                echo "  MOAV_UPDATE_SHOW_STEPS=1  List the individual commands 'moav apply'"
-                echo "                        would run, to drive them by hand instead."
+                echo "An update only pulls the code: nothing is rebuilt or restarted until"
+                echo "you run 'moav apply' (or pass --apply). See 'moav apply --help'."
                 echo ""
                 echo "Examples:"
                 echo "  moav update              # Update current branch, then run: moav apply"
@@ -580,17 +574,12 @@ check_source_rebuilds() {
 # Compose a single ordered "how to apply this update" summary from what the
 # post-update checks found: component rebuilds (POST_UPDATE_REBUILD_SERVICES)
 # and/or stale server configs (POST_UPDATE_BOOTSTRAP_TEMPLATES). Print-only by
-# design — an update never rebuilds or restarts a running server unless the
-# operator asked for it with `--apply` (a build-all would OOM low-RAM VPSes, and
-# restarting a live circumvention node is the operator's call).
-#
-# Says it once: the whole answer is `moav apply`. The numbered by-hand steps are
-# opt-in behind MOAV_UPDATE_SHOW_STEPS=1, because printing them by default made
-# the list read as the required procedure and reduced `moav apply` to a footnote
-# repeated four times. They still cover two non-obvious gotchas: (1) `moav build`
-# doesn't recreate containers — `moav start` (or `moav restart`, for what is
-# already running) does; (2) a config-template change needs a re-bootstrap, not
-# just a build.
+# design — never auto-rebuilds or restarts a running server (a build-all would
+# OOM low-RAM VPSes, and restarting a live circumvention node is the operator's
+# call: `moav apply`, printed first, or `moav update --apply`). The numbered
+# by-hand steps cover two non-obvious gotchas: (1) `moav build` doesn't recreate
+# containers — `moav start` (or `moav restart`, for what is already running)
+# does; (2) a config-template change needs a re-bootstrap, not just a build.
 print_post_update_apply_steps() {
     local rebuild="${POST_UPDATE_REBUILD_SERVICES:-}"
     local templates="${POST_UPDATE_BOOTSTRAP_TEMPLATES:-}"
@@ -616,49 +605,35 @@ print_post_update_apply_steps() {
     # Remembered for `moav apply`, which runs the steps printed below.
     record_pending_apply
 
-    # The answer is one command. The by-hand list is for an operator who wants
-    # to drive the steps himself (or to see what apply will touch), so it is
-    # opt-in: printing it by default buried `moav apply` under commands nobody
-    # needs to run, and readers took the list for the required procedure.
-    local show_steps=0
-    [[ "${MOAV_UPDATE_SHOW_STEPS:-0}" == "1" ]] && show_steps=1
-
-    echo ""
-    if [[ "${MOAV_UPDATE_APPLY:-0}" == "1" ]]; then
-        # `moav apply` is about to run and prints its own numbered progress.
-        echo -e "${WHITE}Applying it now with 'moav apply'.${NC}"
-        [[ -n "$templates" ]] && \
-            echo -e "${DIM}Includes regenerating the server configs this update changed (keys and users are kept).${NC}"
-        [[ "$show_steps" == "1" ]] && { echo ""; echo -e "What it needs, in order:"; }
-    elif [[ "${MOAV_NONINTERACTIVE:-0}" == "1" ]]; then
-        # Driven by a script or an app: one line it can show or parse, no menu.
-        warn "Not live yet: this pulled code only. Apply it with: moav apply"
-    else
-        warn "Not live yet: this pulled code only — nothing was rebuilt or restarted."
-        echo ""
-        echo -e "    ${WHITE}moav apply${NC}   ${DIM}# build, refresh bundles, recreate containers; never prompts, safe to re-run${NC}"
-        echo ""
-        [[ -n "$templates" ]] && \
-            echo -e "${DIM}It also regenerates the server configs this update changed (keys and users are kept).${NC}"
-        echo -e "${DIM}Next time: moav update --apply does both in one step.${NC}"
-        [[ "$show_steps" == "1" ]] || \
-            echo -e "${DIM}To run the steps yourself: MOAV_UPDATE_SHOW_STEPS=1 moav update${NC}"
-    fi
-
-    if [[ "$show_steps" != "1" ]]; then
-        return 0
-    fi
-
-    local n=1
     echo ""
     if [[ -n "$templates" ]]; then
-        echo -e "Server config templates this update changed:"
+        warn "This update changed server config templates:"
         while IFS= read -r f; do
             [[ -n "$f" ]] && echo -e "    ${CYAN}$f${NC}"
         done <<< "$templates"
-        echo -e "${DIM}The configs on disk do not reflect these until a re-bootstrap regenerates them (idempotent; keeps your keys and user UUIDs).${NC}"
+        echo ""
+        echo "The configs on disk will not reflect this until they are regenerated."
+        echo "A re-bootstrap does that (idempotent; keeps your keys and user UUIDs);"
+        echo "'moav apply' runs it for you."
         echo ""
     fi
+
+    local n=1
+    if [[ "${MOAV_UPDATE_APPLY:-0}" == "1" ]]; then
+        echo -e "${WHITE}Applying this update now with 'moav apply'. What it needs, in order:${NC}"
+    else
+        # `moav apply` first; the numbered list is what it runs, for doing it by hand.
+        warn "This update is not live yet: nothing was rebuilt or restarted."
+        echo ""
+        echo -e "${WHITE}Apply it with one command:${NC}"
+        echo ""
+        echo -e "    ${WHITE}moav apply${NC}   ${DIM}# build, refresh bundles, recreate containers; never prompts, safe to re-run${NC}"
+        echo ""
+        echo -e "${DIM}Next time, update and apply in one go: moav update --apply${NC}"
+        echo ""
+        echo -e "Or apply it by hand, in order (what 'moav apply' does for you):"
+    fi
+    echo ""
     if [[ -n "$rebuild" ]]; then
         echo -e "  ${WHITE}${n}.${NC} moav build ${rebuild}   ${DIM}# build new images (add --no-cache only to force a clean rebuild)${NC}"
         n=$((n+1))
@@ -693,9 +668,9 @@ print_post_update_apply_steps() {
     echo ""
 
     if [[ "${MOAV_UPDATE_APPLY:-0}" != "1" ]]; then
-        echo -e "${DIM}'moav build' alone changes nothing that is running: 'moav start' (or 'moav restart', for what is already running) recreates containers on the new images.${NC}"
+        echo -e "${DIM}Note: 'moav build' alone changes nothing that is running. 'moav start' (or 'moav restart' for running services) recreates containers on the new images.${NC}"
         echo ""
-        echo -e "All of it in one command: ${WHITE}moav apply${NC}"
+        echo -e "One command instead of the steps above: ${WHITE}moav apply${NC}"
     fi
 }
 
