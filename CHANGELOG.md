@@ -7,6 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+- **The MahsaNet "times served" panels counted a paging artefact as millions of hand-outs.** `moav_mahsanet_consumed` is a gauge summed over the configs MahsaServer actually returned, and its paging frequently comes back short. The sum then collapses for one poll and is restored on the next; the `>= 0` filter discarded the collapse and counted the rebound — the missing configs' lifetime totals — as fresh traffic. One observed step jumped 9,495,891 beside real steps of about 800, which flattened every genuine bar to nothing, and "Served (selected range)" read **52,623,632 over six hours** when the all-time total across every protocol was 53,269,089. Both panels now count a step only when MahsaServer returned its full list at both ends of it (`configs_fetched == configs_reported`); the same six hours now reads 106,744. Steps around a short page are skipped, so these two slightly undercount rather than overcounting by orders of magnitude.
+
+### Changed
+- **The MahsaNet health panels say why they are blank.** MahsaServer now sends `health_status_percent` as an empty object on every config, so `moav_mahsanet_health_reported_configs` is 0 and there is no mean to take. The queries were always correct; "Mean health (now)" reads `not reported` instead of `n/a`, and both panels' descriptions name the upstream cause so the blank is not read as a broken dashboard.
+- **"Donated configs (now, 50 most served)" is renamed "Configs on MahsaServer, top 50 by times served (now)".** The old title claimed two things that are not true: the donation API key is shared between servers, so the table lists the whole MahsaServer account rather than this server's donations, and `Served` is a lifetime count that the time picker does not scope. Its description now also records that the table is empty whenever MahsaServer lists more configs than `MAHSANET_MAX_CONFIG_SERIES` (500), which it currently does.
+- **The "Configs by MahsaServer status" description records that the field changed shape.** `status` is now an object carrying `last_run` and the ISP report counts, which the exporter cannot reduce to a label, so every config falls into `other` and the panel carries no information until the exporter reads the new shape.
+
 ## [2.6.0-rc.2] - 2026-12-19
 
 Second Lantern pre-release. It carries everything in 2.6.0-rc.1 and adds the Xray log scrub (the last stream that still wrote a user's destinations to disk), lifetime exporter counters that survive a restart, a sing-box log fix that had per-user panels running behind on a quiet server, a non-root sing-box entrypoint for DappNode, and the component bumps from the 2026-12-19 dependency audit. No breaking config changes; keys, users, and certificates are untouched. `moav update`, then `moav apply`.
