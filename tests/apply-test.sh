@@ -292,15 +292,25 @@ chain "$HEAD_NOW" MOAV_UPDATE_APPLY=1
     && ok "update --apply with nothing to apply builds nothing" || bad "chain, nothing pending: rc=$RC $(dlog)"
 chain "$BASE"
 { [ "$RC" -eq 0 ] && ! logged ' build' && grep -q 'moav apply' <<<"$OUT" && grep -qx "base=$BASE" "$APP/.moav_apply.pending"; } \
-    && ok "without --apply the update prints the steps, points at moav apply and records the base" \
+    && ok "without --apply the update rebuilds nothing, points at moav apply and records the base" \
     || bad "plain update end: rc=$RC $(tail -3 <<<"$OUT")"
-# `moav apply` is the recommendation: it comes before the by-hand steps, and last.
+# `moav apply` is the whole answer, said once. By default it is the only command
+# offered: no numbered by-hand list beside it to be mistaken for the required
+# procedure, but the env var that brings that list back is named.
 first_apply=$(grep -n 'moav apply' <<<"$OUT" | head -1 | cut -d: -f1)
 first_step=$(grep -nE '^ +[^ ]*1\.[^ ]* moav ' <<<"$OUT" | head -1 | cut -d: -f1)
-{ [ -n "$first_apply" ] && [ -n "$first_step" ] && [ "$first_apply" -lt "$first_step" ] \
-  && grep -q 'moav update --apply' <<<"$OUT" && tail -1 <<<"$OUT" | grep -q 'moav apply'; } \
-    && ok "the update's closing message leads and ends with moav apply, steps in between" \
-    || bad "moav apply is not the primary recommendation: apply@${first_apply:-none} step@${first_step:-none}"
+{ [ -n "$first_apply" ] && [ -z "$first_step" ] && grep -q 'moav update --apply' <<<"$OUT" \
+  && grep -q 'MOAV_UPDATE_SHOW_STEPS=1' <<<"$OUT"; } \
+    && ok "by default moav apply is the only command offered; by-hand steps are opt-in" \
+    || bad "default update does not lead with moav apply alone: apply@${first_apply:-none} step@${first_step:-none}"
+# MOAV_UPDATE_SHOW_STEPS=1 brings the by-hand list back; `moav apply` still leads it and closes.
+chain "$BASE" MOAV_UPDATE_SHOW_STEPS=1
+first_apply=$(grep -n 'moav apply' <<<"$OUT" | head -1 | cut -d: -f1)
+first_step=$(grep -nE '^ +[^ ]*1\.[^ ]* moav ' <<<"$OUT" | head -1 | cut -d: -f1)
+{ [ "$RC" -eq 0 ] && [ -n "$first_apply" ] && [ -n "$first_step" ] && [ "$first_apply" -lt "$first_step" ] \
+  && tail -1 <<<"$OUT" | grep -q 'moav apply'; } \
+    && ok "MOAV_UPDATE_SHOW_STEPS=1 restores the steps, still led and closed by moav apply" \
+    || bad "show-steps order wrong: rc=$RC apply@${first_apply:-none} step@${first_step:-none}"
 chain "$HEAD_NOW"
 { [ "$RC" -eq 0 ] && grep -q 'has not been applied yet' <<<"$OUT" && grep -q 'moav apply' <<<"$OUT" \
   && grep -qx "base=$BASE" "$APP/.moav_apply.pending"; } \
