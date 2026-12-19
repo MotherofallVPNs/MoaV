@@ -194,8 +194,14 @@ class SiteStats:
 
     def record(self, client, host, up, down, dest_country="", port="", network="",
                new_conn=False):
-        """One connection's delta. `client` never leaves this object."""
-        if not ENABLED or (up <= 0 and down <= 0):
+        """One connection's delta. `client` never leaves this object.
+
+        A connection with no byte count is still a connection: xray's access
+        log names the destination and has no bytes, so its lines arrive as
+        new_conn with zeros. They count towards the site's clients and
+        connections and add no byte series.
+        """
+        if not ENABLED or (up <= 0 and down <= 0 and not new_conn):
             return
         # A bare IP has no site to name, but its bytes still belong in the
         # total, so it lands in "other" rather than being dropped.
@@ -209,6 +215,8 @@ class SiteStats:
             p = self._pending.setdefault(site, {"up": 0, "down": 0})
             p["up"] += max(0, up)
             p["down"] += max(0, down)
+            if up <= 0 and down <= 0:
+                return             # nothing to place in a country or on a port
             if dest_country:
                 self._countries[dest_country] = self._countries.get(dest_country, 0) + up + down
             else:
@@ -324,6 +332,8 @@ class SiteStats:
 
         with self.lock:
             for site, p in pending.items():
+                if not (p["up"] or p["down"]):
+                    continue       # connections only: no byte series to invent
                 key = site if site in named else OTHER
                 cur = self.sites.setdefault(key, {"up": 0, "down": 0})
                 cur["up"] += p["up"]

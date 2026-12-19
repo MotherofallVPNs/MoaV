@@ -9,6 +9,7 @@ RUN pip install --no-cache-dir maxminddb
 WORKDIR /app
 COPY lib/geoip.py .
 COPY lib/sitestats.py .
+COPY lib/lifetime.py .
 COPY singbox/main.py .
 # Explicit modes: the checkout may be owner-only (umask 077) and COPY keeps that.
 RUN chmod 644 /app/*.py
