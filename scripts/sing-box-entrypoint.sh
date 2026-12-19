@@ -103,6 +103,16 @@ ACCESS_LOG_MAX_BYTES="${SINGBOX_LOG_MAX_BYTES:-33554432}"   # 32 MiB
 RAW_LOG="/tmp/sing-box-raw.fifo"
 LOG_SINK="$ACCESS_LOG"
 
+# mawk (debian's awk) fills a 4 KB block from a pipe before it handles a line,
+# so on a quiet server the log and the per-user counters ran several
+# connections behind. -W interactive makes it read line by line. gawk and
+# busybox awk already do, and do not take the flag.
+if awk -W version </dev/null 2>&1 | grep -q '^mawk'; then
+    line_awk() { awk -W interactive "$@"; }
+else
+    line_awk() { awk "$@"; }
+fi
+
 if [ -d /var/log/sing-box ] && mkfifo -m 600 "$RAW_LOG" 2>/dev/null; then
     chown moav:moav "$RAW_LOG" 2>/dev/null || true
 
@@ -114,7 +124,7 @@ if [ -d /var/log/sing-box ] && mkfifo -m 600 "$RAW_LOG" 2>/dev/null; then
     # The scrubber. Restarted if it ever dies: sing-box blocks on a full pipe,
     # so something must always be draining.
     ( while true; do
-          awk '{
+          line_awk '{
               sub(/ connection to .*$/, " connection to -")
               # Everything after a dns verb is a name. Keep the verb only, so a
               # verb we have not seen cannot leak by default.
@@ -165,7 +175,7 @@ if [ -d /var/log/sing-box ] && ! grep -q '"output"' "$RUNTIME_CONFIG"; then
         # it carries json:"-", so the config cannot re-enable it), so restore it
         # here: the level, and the connection id, which is what lets you follow
         # one connection across lines.
-        ( tail -n 0 -F "$ACCESS_LOG" 2>/dev/null | awk '
+        ( tail -n 0 -F "$ACCESS_LOG" 2>/dev/null | line_awk '
         BEGIN {
             lc["FATAL"]="1;31"; lc["PANIC"]="1;31"; lc["ERROR"]="31"
             lc["WARN"]="33";    lc["INFO"]="36";    lc["DEBUG"]="90"

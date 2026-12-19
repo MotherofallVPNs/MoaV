@@ -7,6 +7,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+- **sing-box's log, and the per-user counters read from it, ran several connections behind on a quiet server.** The log scrubber is `awk` reading a FIFO, `awk` in the sing-box image is `mawk`, and `mawk` waits for a full 4 KB block from a pipe before it handles a line. A connection logs a few hundred bytes, so `moav logs sing-box` and the per-user Grafana panels showed nothing until enough connections had passed, and whatever sat in the block when the container stopped was lost. The scrubber and the console mirror now start `mawk` with `-W interactive`, which reads line by line. Nothing changes under `gawk` or busybox `awk`. Takes effect once the `sing-box` image is rebuilt and the container restarted: `moav build sing-box`, then `moav restart sing-box`.
+
 ## [2.6.0-rc.1] - 2026-12-07
 
 This is the Lantern pre-release. It carries everything in 2.5.2 and adds the native lantern-box bearer (experimental, off by default), MahsaNet donation monitoring, per-user sing-box traffic, and pinned-SHA256 checksums for every downloaded build artifact. It is cut from `dev` so Lantern can be discussed and tested without waiting on the 2.5.x line. `moav update`, then `moav apply`.
