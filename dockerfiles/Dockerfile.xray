@@ -62,7 +62,7 @@ RUN --mount=type=bind,source=dockerfiles/fetch-verified.sh,target=/pins/fetch-ve
     /xray version
 
 # Runtime stage
-FROM alpine:3.24
+FROM alpine:3.25
 
 # python3 + maxminddb run logstats.py: the access log is counted per user,
 # country and site in this container, before it is scrubbed, so the raw line

@@ -115,6 +115,41 @@ grep -A2 'awk .{$' "$ENTRY" >/dev/null; grep -q 'sleep 1' "$ENTRY" \
     && ok "the scrubber is restarted if it dies (a full pipe blocks sing-box)" \
     || bad "no restart loop around the scrubber"
 
+# --- a line must not wait for a full block --------------------------------------
+# mawk, the awk in the sing-box image, reads a pipe 4 KB at a time unless it is
+# started with -W interactive. One connection is far less than that, so the log
+# and the per-user counters lagged until enough traffic had passed. Run the
+# shipped wrapper against mawk with a single line held in an open FIFO.
+WRAPPER=$(sed -n '/^if awk -W version/,/^fi$/p' "$ENTRY")
+if [ -z "$WRAPPER" ]; then
+    bad "could not find the line_awk wrapper in the entrypoint"
+elif ! command -v mawk >/dev/null 2>&1; then
+    ok "skipped: mawk is not installed here, so the block-read case cannot be run"
+else
+    LAG_DIR=$(mktemp -d)
+    trap 'rm -f "$SCRUB_FILE"; rm -rf "$LAG_DIR"' EXIT
+    ln -s "$(command -v mawk)" "$LAG_DIR/awk"
+    mkfifo "$LAG_DIR/raw"
+    (
+        PATH="$LAG_DIR:$PATH"
+        eval "$WRAPPER"
+        line_awk "$PROG" < "$LAG_DIR/raw" > "$LAG_DIR/out"
+    ) &
+    scrubber=$!
+    # The writer keeps the FIFO open, as sing-box does: no EOF to flush on.
+    ( printf '%s\n' 'INFO [1 0ms] inbound/vless[in]: [alice] inbound connection to example.org:443'; sleep 5 ) > "$LAG_DIR/raw" &
+    writer=$!
+    seen=""
+    for _ in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15; do
+        [ -s "$LAG_DIR/out" ] && { seen=1; break; }
+        sleep 0.2
+    done
+    kill "$writer" "$scrubber" 2>/dev/null; wait "$writer" "$scrubber" 2>/dev/null
+    [ -n "$seen" ] && grep -q '\[alice\] inbound connection to -$' "$LAG_DIR/out" \
+        && ok "under mawk a single line is scrubbed and written at once" \
+        || bad "under mawk a single line sat in the read buffer; per-user metrics would lag"
+fi
+
 echo ""
 echo "  passed: $pass   failed: $fail"
 [ "$fail" -eq 0 ] || exit 1
