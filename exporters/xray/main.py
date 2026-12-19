@@ -11,28 +11,52 @@ metrics volume. Neither is a log:
     destination site, counted from the access log by logstats.py inside the
     xray container before the log is scrubbed. This process never sees a
     client address or a destination.
+
+The counters are lifetime totals. Both sources start again from zero when xray
+restarts, so each reading is folded in by its difference from the last
+(lifetime.advance), and the totals, with those last readings, are kept in a
+state file on the moav_exporter_state volume (exporters/lib/lifetime.py). A
+restart of this exporter or its container then loses nothing and double-counts
+nothing. Gauges (active users) are live and are not saved.
 """
 
 import json
 import os
+import sys
 import time
 import threading
 from http.server import HTTPServer, BaseHTTPRequestHandler
 from collections import defaultdict
 
-# Metrics storage
+try:
+    import lifetime
+except ImportError:      # run from a checkout: the module sits next to this directory
+    sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "lib"))
+    import lifetime
+
+# Metrics storage. Lifetime counters (saved by state_snapshot) first.
 user_connections = defaultdict(int)  # user -> total connections
-active_users = set()  # users seen in last 5 minutes
-user_upload = defaultdict(int)  # user -> upload bytes (cumulative)
-user_download = defaultdict(int)  # user -> download bytes (cumulative)
+user_upload = defaultdict(int)  # user -> upload bytes (lifetime)
+user_download = defaultdict(int)  # user -> download bytes (lifetime)
 # Server-wide totals, advanced by per-user deltas. Summing the per-user values
 # instead dips each time a user reappears after an xray restart.
 traffic_total = {"up": 0, "down": 0}
-inbound_upload = defaultdict(int)  # inbound_tag -> upload bytes (cumulative)
-inbound_download = defaultdict(int)  # inbound_tag -> download bytes (cumulative)
+inbound_upload = defaultdict(int)  # inbound_tag -> upload bytes (lifetime)
+inbound_download = defaultdict(int)  # inbound_tag -> download bytes (lifetime)
 country_connections = defaultdict(int)  # country -> total connections
+# Live gauges, not saved.
+active_users = set()  # users seen in last 5 minutes
 active_users_by_country = {}  # country -> users active in the last 5 minutes
 site_metric_lines = []  # moav_site_* exposition lines, as sitestats rendered them
+
+# What the stats API said last time, per key. The API's counters begin again
+# when xray restarts, so the series above advance by the difference from these
+# (reset-aware), and never go down. Saved with the totals: without them an
+# exporter restart would add each whole counter a second time.
+last_user_up = {}
+last_user_down = {}
+last_inbound_up = {}
+last_inbound_down = {}
 
 # The logstats snapshot counts from zero each time its writer starts. These
 # hold the last value read per key, so the series above only ever advance.
@@ -42,13 +66,61 @@ logstats_seen_countries = {}
 
 # Lock for thread safety
 metrics_lock = threading.Lock()
+store = lifetime.Store("xray")
+
+
+def state_snapshot():
+    """Everything worth keeping across a restart, as one consistent copy."""
+    with metrics_lock:
+        return {
+            "user_connections": dict(user_connections),
+            "country_connections": dict(country_connections),
+            "user_upload": dict(user_upload),
+            "user_download": dict(user_download),
+            "inbound_upload": dict(inbound_upload),
+            "inbound_download": dict(inbound_download),
+            "traffic_total": dict(traffic_total),
+            "last_user_up": dict(last_user_up),
+            "last_user_down": dict(last_user_down),
+            "last_inbound_up": dict(last_inbound_up),
+            "last_inbound_down": dict(last_inbound_down),
+            "logstats_epoch": logstats_epoch,
+            "logstats_seen_users": dict(logstats_seen_users),
+            "logstats_seen_countries": dict(logstats_seen_countries),
+        }
+
+
+def restore_state(saved):
+    """Seed the lifetime counters from a saved snapshot. Bad entries are dropped."""
+    global logstats_epoch
+    if not isinstance(saved, dict):
+        return
+    with metrics_lock:
+        for target, key in ((user_connections, "user_connections"),
+                            (country_connections, "country_connections"),
+                            (user_upload, "user_upload"),
+                            (user_download, "user_download"),
+                            (inbound_upload, "inbound_upload"),
+                            (inbound_download, "inbound_download"),
+                            (last_user_up, "last_user_up"),
+                            (last_user_down, "last_user_down"),
+                            (last_inbound_up, "last_inbound_up"),
+                            (last_inbound_down, "last_inbound_down"),
+                            (logstats_seen_users, "logstats_seen_users"),
+                            (logstats_seen_countries, "logstats_seen_countries")):
+            target.update(lifetime.counter_map(saved.get(key)))
+        totals = lifetime.counter_map(saved.get("traffic_total"))
+        for d in ("up", "down"):
+            traffic_total[d] = totals.get(d, 0)
+        epoch = saved.get("logstats_epoch")
+        logstats_epoch = epoch if isinstance(epoch, str) else None
 
 # A logstats snapshot older than this says nothing about who is active now
 # (its writer republishes at least every 15s while xray runs).
 LOGSTATS_STALE = 90
 
 # Stats query interval (seconds)
-STATS_INTERVAL = 15
+STATS_INTERVAL = float(os.environ.get("XRAY_STATS_INTERVAL", "15"))
 
 # Track first successful stats query for diagnostics
 stats_query_count = 0
@@ -81,11 +153,11 @@ def read_logstats(now=None):
     epoch = snap.get("epoch")
 
     def fold(totals):
-        for store, seen, key in ((user_connections, logstats_seen_users, "user_connections"),
-                                 (country_connections, logstats_seen_countries, "country_connections")):
+        for counts, seen, key in ((user_connections, logstats_seen_users, "user_connections"),
+                                  (country_connections, logstats_seen_countries, "country_connections")):
             for name, value in (totals.get(key) or {}).items():
                 if isinstance(value, int):
-                    store[name] += _advance(seen, name, value)
+                    counts[name] += _advance(seen, name, value)
 
     with metrics_lock:
         if epoch != logstats_epoch:
@@ -164,12 +236,9 @@ def query_xray_stats():
         parse_inbound_stats(inbound_output)
 
 
-def _advance(store, user, value):
-    """Record a user's counter; return the bytes added since the last reading."""
-    prev = store.get(user, 0)
-    store[user] = value
-    # A lower value means xray restarted and this user's counter began again.
-    return value - prev if value >= prev else value
+# A lower value than the last reading means xray restarted and that counter
+# began again; see lifetime.advance().
+_advance = lifetime.advance
 
 
 def parse_stats_output(output: str):
@@ -196,9 +265,13 @@ def parse_stats_output(output: str):
 
             with metrics_lock:
                 if direction == "uplink":
-                    traffic_total["up"] += _advance(user_upload, username, value)
+                    added = _advance(last_user_up, username, value)
+                    user_upload[username] += added
+                    traffic_total["up"] += added
                 elif direction == "downlink":
-                    traffic_total["down"] += _advance(user_download, username, value)
+                    added = _advance(last_user_down, username, value)
+                    user_download[username] += added
+                    traffic_total["down"] += added
             parsed_count += 1
 
     stats_query_count += 1
@@ -230,9 +303,9 @@ def parse_inbound_stats(output: str):
                 continue
             with metrics_lock:
                 if direction == "uplink":
-                    inbound_upload[tag] = value
+                    inbound_upload[tag] += _advance(last_inbound_up, tag, value)
                 elif direction == "downlink":
-                    inbound_download[tag] = value
+                    inbound_download[tag] += _advance(last_inbound_down, tag, value)
 
 
 def periodic_update():
@@ -246,6 +319,7 @@ def periodic_update():
             warned = True
         time.sleep(STATS_INTERVAL)
         query_xray_stats()
+        store.save_if_due(state_snapshot)
 
 
 class MetricsHandler(BaseHTTPRequestHandler):
@@ -354,7 +428,10 @@ class MetricsHandler(BaseHTTPRequestHandler):
 
 
 def main():
-    port = 9103
+    port = int(os.environ.get("XRAY_EXPORTER_PORT", "9103"))
+
+    # Lifetime counters from the last run, before anything can count.
+    restore_state(store.load())
 
     # Start periodic update thread (logstats snapshot + stats API snapshots)
     update_thread = threading.Thread(target=periodic_update, daemon=True)
@@ -365,11 +442,15 @@ def main():
     print(f"Xray user exporter listening on port {port}")
     print(f"Metrics available at http://localhost:{port}/metrics")
 
+    # docker stop sends SIGTERM: write what has been counted, then leave.
+    store.save_on_signal(state_snapshot, then=server.shutdown)
     try:
         server.serve_forever()
     except KeyboardInterrupt:
         print("\nShutting down...")
         server.shutdown()
+    finally:
+        store.save(state_snapshot())
 
 
 if __name__ == '__main__':

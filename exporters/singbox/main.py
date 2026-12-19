@@ -10,6 +10,13 @@ Two sources, because neither alone is enough:
 Per-user traffic needs both at once: the log names the user and the client's
 source address, the Clash API has the bytes and the same source address. The
 two are joined on (source ip, source port); see attribute_connection().
+
+The counters are lifetime totals. They are kept in a state file on the
+moav_exporter_state volume (exporters/lib/lifetime.py) and survive a restart of
+this exporter or its container. The Clash API's per-connection byte counters
+start again when sing-box restarts; they are advanced reset-aware (a value that
+went down is all new), so a series never goes down. Gauges (active users, open
+connections) are live and are not saved.
 """
 
 import re
@@ -25,6 +32,7 @@ try:
 except ImportError:
     sitestats = None
 from geoip import GeoIPLookup
+import lifetime
 
 try:
     from urllib.request import urlopen, Request
@@ -32,7 +40,8 @@ try:
 except ImportError:
     urlopen = None
 
-# Metrics storage
+# Metrics storage. The counters are lifetime totals, saved to a state file
+# (state_snapshot) and reloaded at start (restore_state); the gauges are not.
 user_connections = defaultdict(int)  # user -> total connections
 counted_connection_ids = set()  # Clash connection ids already counted (see poll_clash_connections)
 user_last_seen = {}  # user -> timestamp
@@ -70,6 +79,14 @@ conn_bytes_seen = {}  # connection id -> (upload, download) already accounted fo
 
 # Lock for thread safety
 metrics_lock = threading.Lock()
+store = lifetime.Store("singbox")
+# The per-connection baselines as of the last COMPLETED poll. They are saved
+# with the totals: a connection still open when this exporter restarts has had
+# its bytes counted already, and without its baseline the first poll afterwards
+# would count them again. Copied under metrics_lock together with the totals
+# they belong to, so a snapshot taken at any moment holds a matching pair.
+committed_baselines = {"conn_bytes_seen": {}, "counted_connection_ids": [],
+                       "conn_user": {}, "conn_user_bytes_seen": {}}
 active_connections = 0      # current, from the last poll
 singbox_version = ""        # from the Clash API /version
 
@@ -108,7 +125,80 @@ ACTIVE_WINDOW = 300
 
 # Clash API poll interval: country stats, protocol counts and traffic. Per-user
 # counting comes from the log tailer, not from here.
-GEOIP_POLL_INTERVAL = int(os.environ.get("SINGBOX_POLL_INTERVAL", "15"))
+GEOIP_POLL_INTERVAL = float(os.environ.get("SINGBOX_POLL_INTERVAL", "15"))
+
+
+def _pair_rows(counters):
+    """{(user, protocol): n} -> [[user, protocol, n], ...] for JSON."""
+    return [[u, p, n] for (u, p), n in counters.items()]
+
+
+def _pairs_from_rows(rows):
+    out = {}
+    for row in rows if isinstance(rows, list) else []:
+        if (isinstance(row, list) and len(row) == 3 and isinstance(row[0], str)
+                and isinstance(row[1], str) and isinstance(row[2], int)
+                and not isinstance(row[2], bool) and row[2] >= 0):
+            out[(row[0], row[1])] = row[2]
+    return out
+
+
+def _byte_pairs(raw):
+    """{conn_id: [up, down]} from untrusted JSON -> {conn_id: (up, down)}."""
+    out = {}
+    for cid, v in (raw.items() if isinstance(raw, dict) else []):
+        if (isinstance(v, list) and len(v) == 2
+                and all(isinstance(n, int) and not isinstance(n, bool) and n >= 0 for n in v)):
+            out[str(cid)] = (v[0], v[1])
+    return out
+
+
+def commit_baselines():
+    """Called by the poller with metrics_lock held, after it advanced the totals."""
+    committed_baselines["conn_bytes_seen"] = {c: list(v) for c, v in conn_bytes_seen.items()}
+    committed_baselines["counted_connection_ids"] = sorted(counted_connection_ids)
+    committed_baselines["conn_user"] = dict(conn_user)
+    committed_baselines["conn_user_bytes_seen"] = {c: list(v) for c, v in conn_user_bytes_seen.items()}
+
+
+def state_snapshot():
+    """Everything worth keeping across a restart, as one consistent copy."""
+    with metrics_lock:
+        snap = {
+            "user_connections": dict(user_connections),
+            "protocol_connections": dict(protocol_connections),
+            "country_connections": dict(country_connections),
+            "protocol_bytes_up": dict(protocol_bytes_up),
+            "protocol_bytes_down": dict(protocol_bytes_down),
+            "user_bytes_up": _pair_rows(user_bytes_up),
+            "user_bytes_down": _pair_rows(user_bytes_down),
+        }
+        snap.update(committed_baselines)
+        return snap
+
+
+def restore_state(saved):
+    """Seed the lifetime counters from a saved snapshot. Bad entries are dropped."""
+    if not isinstance(saved, dict):
+        return
+    with metrics_lock:
+        for counters, key in ((user_connections, "user_connections"),
+                              (protocol_connections, "protocol_connections"),
+                              (country_connections, "country_connections"),
+                              (protocol_bytes_up, "protocol_bytes_up"),
+                              (protocol_bytes_down, "protocol_bytes_down")):
+            counters.update(lifetime.counter_map(saved.get(key)))
+        user_bytes_up.update(_pairs_from_rows(saved.get("user_bytes_up")))
+        user_bytes_down.update(_pairs_from_rows(saved.get("user_bytes_down")))
+        conn_bytes_seen.update(_byte_pairs(saved.get("conn_bytes_seen")))
+        conn_user_bytes_seen.update(_byte_pairs(saved.get("conn_user_bytes_seen")))
+        ids = saved.get("counted_connection_ids")
+        if isinstance(ids, list):
+            counted_connection_ids.update(i for i in ids if isinstance(i, str))
+        pins = saved.get("conn_user")
+        if isinstance(pins, dict):
+            conn_user.update({str(c): u for c, u in pins.items() if isinstance(u, str)})
+        commit_baselines()
 
 
 def load_clash_secret():
@@ -500,6 +590,7 @@ def poll_clash_connections():
                     user_bytes_up[key] += n
                 for key, n in new_user_down.items():
                     user_bytes_down[key] += n
+                commit_baselines()
                 if new_user_hits:
                     update_active_users()
 
@@ -513,6 +604,9 @@ def poll_clash_connections():
 
         if site_stats is not None:
             site_stats.maybe_roll()
+
+        # Also saves what the log tailer counted since the last poll.
+        store.save_if_due(state_snapshot)
 
         time.sleep(GEOIP_POLL_INTERVAL)
 
@@ -645,10 +739,13 @@ class MetricsHandler(BaseHTTPRequestHandler):
 
 
 def main():
-    port = 9102
+    port = int(os.environ.get("SINGBOX_EXPORTER_PORT", "9102"))
 
     # Load Clash API secret
     load_clash_secret()
+
+    # Lifetime counters from the last run, before anything can count.
+    restore_state(store.load())
 
     # Start periodic update thread
     update_thread = threading.Thread(target=periodic_update, daemon=True)
@@ -669,11 +766,15 @@ def main():
     print(f"Sing-box user exporter listening on port {port}")
     print(f"Metrics available at http://localhost:{port}/metrics")
 
+    # docker stop sends SIGTERM: write what has been counted, then leave.
+    store.save_on_signal(state_snapshot, then=server.shutdown)
     try:
         server.serve_forever()
     except KeyboardInterrupt:
         print("\nShutting down...")
         server.shutdown()
+    finally:
+        store.save(state_snapshot())
 
 
 if __name__ == '__main__':

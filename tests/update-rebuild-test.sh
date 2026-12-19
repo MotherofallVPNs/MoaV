@@ -96,6 +96,15 @@ must_queue "the Lantern exporter"    lantern-exporter    "exporters/lantern/main
 for svc in singbox-exporter xray wireguard-exporter amneziawg-exporter lantern-exporter; do
     must_queue "a shared exporter module"  "$svc"  "exporters/lib/sitestats.py"
 done
+# lifetime.py (lifetime counters) is COPYed into the sing-box and xray EXPORTER
+# images only.
+for svc in singbox-exporter xray-exporter; do
+    must_queue "the lifetime-counter module"  "$svc"  "exporters/lib/lifetime.py"
+done
+case " $(queued_for "exporters/lib/lifetime.py") " in
+    *" wireguard-exporter "*|*" xray "*) bad "the lifetime-counter module queued an image that does not carry it" ;;
+    *)                                    ok  "the lifetime-counter module queues only the two images that carry it" ;;
+esac
 must_queue "the xray access-log counter"  xray  "exporters/xray/logstats.py"
 case " $(queued_for "exporters/xray/logstats.py") " in
     *" xray-exporter "*) bad "the access-log counter queued xray-exporter, which does not carry it" ;;
