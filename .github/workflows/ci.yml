@@ -120,6 +120,8 @@ jobs:
         run: bash tests/dns-tunnel-startup-test.sh
       - name: e2e domainless pass saves the enabled profile set (not `all`)
         run: bash tests/e2e-enabled-profiles-test.sh
+      - name: e2e toggle-flip harness (every protocol flag covered, a leftover fails)
+        run: bash tests/e2e-toggle-flip-test.sh
       - name: user subscription vs bundle-blob distinction
         run: bash tests/user-subscription-test.sh
       - name: bundle guide section visibility (all protocols)

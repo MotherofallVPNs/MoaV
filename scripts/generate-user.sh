@@ -99,6 +99,23 @@ fi
 OUTPUT_DIR="/outputs/bundles/$USER_ID"
 ensure_dir "$OUTPUT_DIR"
 
+# `force` (what `moav regenerate-users` passes) rebuilds the bundle from the
+# current .env, so a protocol that is switched off has to leave it. Every block
+# below writes a protocol's files while its flag is on and hands the same files
+# here when it is off. The guide and subscription.txt are rendered from the
+# files in the bundle, so they drop the protocol with them. Without `force`
+# nothing is removed.
+remove_disabled() {  # <protocol> <file>...
+    local proto="$1" f; shift
+    [[ "$FORCE_REGENERATE" == "force" ]] || return 0
+    for f in "$@"; do
+        [[ -e "$f" ]] || continue   # also an unmatched glob, which stays literal
+        rm -f "$f"
+        BUNDLE_CHANGED=true
+        log_info "  - removing $f (protocol $proto disabled)"
+    done
+}
+
 # Parse Reality target (only if Reality is enabled)
 if [[ "${ENABLE_REALITY:-true}" == "true" ]]; then
     REALITY_TARGET_HOST=$(echo "${REALITY_TARGET:-dl.google.com:443}" | cut -d: -f1)
@@ -165,6 +182,8 @@ EOF
 
     log_info "  - Reality config generated"
   fi
+else
+  remove_disabled Reality "$OUTPUT_DIR"/reality*
 fi
 
 # -----------------------------------------------------------------------------
@@ -223,6 +242,8 @@ EOF
 
     log_info "  - Trojan config generated"
   fi
+else
+  remove_disabled Trojan "$OUTPUT_DIR"/trojan*
 fi
 
 # -----------------------------------------------------------------------------
@@ -274,6 +295,8 @@ EOF
 
     log_info "  - AnyTLS config generated"
   fi
+else
+  remove_disabled AnyTLS "$OUTPUT_DIR"/anytls*
 fi
 
 # -----------------------------------------------------------------------------
@@ -347,6 +370,8 @@ EOF
 
     log_info "  - Hysteria2 config generated (with obfuscation)"
   fi
+else
+  remove_disabled Hysteria2 "$OUTPUT_DIR"/hysteria2*
 fi
 
 # -----------------------------------------------------------------------------
@@ -418,6 +443,8 @@ EOF
         log_info "  - Shadowsocks-2022 config generated"
     fi
   fi
+else
+  remove_disabled Shadowsocks "$OUTPUT_DIR"/shadowsocks*
 fi
 
 # -----------------------------------------------------------------------------
@@ -464,6 +491,8 @@ EOF
         log_info "  - Snell config generated"
     fi
   fi
+else
+  remove_disabled Snell "$OUTPUT_DIR"/snell*
 fi
 
 # -----------------------------------------------------------------------------
@@ -533,6 +562,8 @@ EOF
 
     log_info "  - CDN VLESS config generated (transport: $CDN_TRANSPORT, domain: $CDN_DOMAIN)"
   fi
+else
+  remove_disabled CDN "$OUTPUT_DIR"/cdn-vless*
 fi
 
 # -----------------------------------------------------------------------------
@@ -548,6 +579,8 @@ if [[ "${ENABLE_TRUSTTUNNEL:-true}" == "true" ]]; then
 
     log_info "  - TrustTunnel config generated"
   fi
+else
+  remove_disabled TrustTunnel "$OUTPUT_DIR"/trusttunnel*
 fi
 
 # -----------------------------------------------------------------------------
@@ -561,6 +594,8 @@ if [[ "${ENABLE_XHTTP:-true}" == "true" ]]; then
     xray_write_xhttp_bundle "$OUTPUT_DIR" "$USER_ID"
     log_info "  - XHTTP config generated"
   fi
+else
+  remove_disabled XHTTP "$OUTPUT_DIR"/xhttp*
 fi
 
 # -----------------------------------------------------------------------------
@@ -588,6 +623,10 @@ if [[ "${ENABLE_WIREGUARD:-true}" == "true" ]]; then
         fi
         log_info "  - WireGuard config generated (direct + wstunnel${SERVER_IPV6:+ + ipv6})"
     fi
+else
+    # The same names wireguard_generate_client_config writes, plus the QR codes.
+    remove_disabled WireGuard "$OUTPUT_DIR/$(moav_wg_basename wg).conf" "$OUTPUT_DIR/$(moav_wg_basename wg6).conf" \
+        "$OUTPUT_DIR/$(moav_wg_basename wgws).conf" "$OUTPUT_DIR"/wireguard*
 fi
 
 # -----------------------------------------------------------------------------
@@ -615,6 +654,9 @@ if [[ "${ENABLE_AMNEZIAWG:-true}" == "true" ]]; then
         fi
         log_info "  - AmneziaWG config generated (obfuscated WireGuard${SERVER_IPV6:+ + ipv6})"
     fi
+else
+    remove_disabled AmneziaWG "$OUTPUT_DIR/$(moav_wg_basename awg).conf" "$OUTPUT_DIR/$(moav_wg_basename awg6).conf" \
+        "$OUTPUT_DIR"/amneziawg*
 fi
 
 # -----------------------------------------------------------------------------
@@ -628,6 +670,8 @@ if [[ "${ENABLE_SLIPSTREAM:-false}" == "true" ]]; then
         slipstream_generate_client_instructions "$USER_ID" "$OUTPUT_DIR"
         log_info "  - Slipstream instructions generated"
     fi
+else
+    remove_disabled Slipstream "$OUTPUT_DIR"/slipstream*
 fi
 
 # -----------------------------------------------------------------------------
@@ -641,6 +685,8 @@ if [[ "${ENABLE_MASTERDNS:-true}" == "true" ]]; then
         masterdns_generate_client_instructions "$USER_ID" "$OUTPUT_DIR"
         log_info "  - MasterDNS instructions generated"
     fi
+else
+    remove_disabled MasterDNS "$OUTPUT_DIR"/masterdns*
 fi
 
 # -----------------------------------------------------------------------------
@@ -654,6 +700,8 @@ if [[ "${ENABLE_GOOSERELAY:-false}" == "true" ]]; then
         gooserelay_generate_client_instructions "$USER_ID" "$OUTPUT_DIR"
         log_info "  - GooseRelay instructions generated"
     fi
+else
+    remove_disabled GooseRelay "$OUTPUT_DIR"/gooserelay*
 fi
 
 # -----------------------------------------------------------------------------
@@ -673,6 +721,8 @@ if [[ "${ENABLE_TELEMT:-true}" == "true" ]]; then
         telemt_generate_client_instructions "$USER_ID" "$OUTPUT_DIR"
         log_info "  - telemt (Telegram MTProxy) config generated"
     fi
+else
+    remove_disabled telemt "$OUTPUT_DIR"/telegram-proxy*
 fi
 
 # -----------------------------------------------------------------------------
@@ -697,6 +747,8 @@ if [[ "${ENABLE_XDNS:-false}" == "true" ]] && [[ -n "${DOMAIN:-}" ]]; then
             log_info "  - XDNS configs generated"
         fi
     fi
+else
+    remove_disabled XDNS "$OUTPUT_DIR"/xdns*
 fi
 
 # -----------------------------------------------------------------------------
@@ -718,6 +770,8 @@ if [[ "${ENABLE_LANTERN:-false}" == "true" ]]; then
     else
         log_warn "  - Lantern config could not be generated for $USER_ID"
     fi
+else
+    remove_disabled Lantern "$OUTPUT_DIR"/lantern*
 fi
 
 # -----------------------------------------------------------------------------
@@ -729,6 +783,10 @@ MOAV_BUNDLE=$(moav_bundle_link "$USER_ID" "$SERVER_IP")
 if [[ -n "$MOAV_BUNDLE" ]]; then
     echo "$MOAV_BUNDLE" > "$OUTPUT_DIR/moav-bundle.txt"
     log_info "  - moav:// compact bundle generated"
+elif [[ "$FORCE_REGENERATE" == "force" && -e "$OUTPUT_DIR/moav-bundle.txt" ]]; then
+    # Nothing it can carry is enabled any more, and subscription.txt reads it.
+    rm -f "$OUTPUT_DIR/moav-bundle.txt"
+    log_info "  - removing $OUTPUT_DIR/moav-bundle.txt (every protocol of the moav:// bundle is disabled)"
 fi
 
 # -----------------------------------------------------------------------------
@@ -748,6 +806,7 @@ else
     else
         DNSTT_PUBKEY=""
     fi
+    [[ "${ENABLE_DNSTT:-true}" == "true" ]] || remove_disabled dnstt "$OUTPUT_DIR"/dnstt*
     render_bundle_readme "$USER_ID" "$OUTPUT_DIR" "$TEMPLATE_FILE" "container"
 fi
 

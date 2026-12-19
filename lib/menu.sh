@@ -543,9 +543,10 @@ cmd_test() {
     local tun_flags=()
     [[ -c /dev/net/tun ]] && tun_flags=(--cap-add=NET_ADMIN --device=/dev/net/tun)
 
-    # A bundle keeps its lantern.json after ENABLE_LANTERN is switched off (the
-    # bearer then idles), so the Lantern test is told whether the bearer is
-    # meant to be up: off is a skip, not five failures.
+    # A bundle keeps its lantern.json after ENABLE_LANTERN is switched off until
+    # the next `moav regenerate-users` removes it (the bearer idles meanwhile),
+    # so the Lantern test is told whether the bearer is meant to be up: off is
+    # a skip, not five failures.
     local enable_lantern
     enable_lantern=$(get_env_val "ENABLE_LANTERN" ".env" "false")
 
