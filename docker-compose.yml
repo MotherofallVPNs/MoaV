@@ -1558,6 +1558,11 @@ services:
         [ -s /geoip/geoip.new  ] && mv /geoip/geoip.new  /geoip/geoip  || rm -f /geoip/geoip.new
         [ -s /geoip/geoip6.new ] && mv /geoip/geoip6.new /geoip/geoip6 || rm -f /geoip/geoip6.new
         [ -s /geoip/geoip ] && [ -s /geoip/geoip6 ] || { echo "Tor geoip download failed"; exit 1; }
+        # The Snowflake proxy reads these as an unprivileged uid, so a refreshed
+        # file has to stay world-readable or the proxy silently stops
+        # geolocating. curl already writes 0644; this makes it so by
+        # construction rather than by the base image's umask.
+        chmod 0644 /geoip/geoip /geoip/geoip6
         echo "Tor geoip ready: $$(wc -l < /geoip/geoip) v4 + $$(wc -l < /geoip/geoip6) v6 ranges"
     volumes:
       - moav_tor_geoip:/geoip

@@ -56,6 +56,7 @@ case "\$*" in
   *"xhttp config --format json"*) [ -z "\${FAKE_CONFIG:-}" ] || echo "\$FAKE_CONFIG" ;;
   "image prune"*) echo "Total reclaimed space: 0B" ;;
   *"ps --services --filter status=running"*) printf '%s\n' \${FAKE_RUNNING:-} ;;
+  "volume ls"*) printf '%s\n' \${FAKE_VOLUMES:-} ;;
   "compose run "*) [ -z "\${FAKE_SLEEP:-}" ] || sleep "\$FAKE_SLEEP" ;;
 esac
 exit 0
@@ -257,6 +258,24 @@ echo "base=$BASE" > "$APP/.moav_apply.pending"
 run_apply --
 logged 'force-recreate' && bad "force-recreated a service that is not running" \
     || ok "a service that is not running is not brought up by the recreate"
+
+# --- the Tor geoip refresh ----------------------------------------------------
+# It used to be installed once and never refreshed, because `moav update` only
+# scheduled the updater when the file was missing or empty; a node was found
+# still carrying a four-month-old copy, which quietly grows Snowflake's
+# unknown-country share. A full apply now re-runs it (two `curl -z` conditional
+# GETs: 304 and no transfer when upstream has not changed).
+rm -f "$APP/.moav_apply.pending"
+run_apply FAKE_VOLUMES=moav_moav_tor_geoip --
+{ [ "$RC" -eq 0 ] && logged '^compose --profile setup run --rm tor-geoip-updater$'; } \
+    && ok "a full apply refreshes the Tor geoip database" \
+    || bad "full apply did not run tor-geoip-updater: rc=$RC $(dlog)"
+run_apply --
+logged 'tor-geoip-updater' && bad "ran tor-geoip-updater with no such volume on the host" \
+    || ok "no Tor geoip volume: the updater is not run"
+run_apply FAKE_VOLUMES=moav_moav_tor_geoip -- xray
+logged 'tor-geoip-updater' && bad "a single-service apply ran tor-geoip-updater" \
+    || ok "a single-service apply leaves the Tor geoip database alone"
 
 # --- moav update --apply ------------------------------------------------------
 grep -q -- '--apply' <<<"$(cd "$APP" && bash ./moav.sh update --help 2>&1)" \
