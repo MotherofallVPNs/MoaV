@@ -499,8 +499,12 @@ check_source_rebuilds() {
         case "$f" in
             dns-router/*)                   svc="dns-router" ;;
             admin/*)                        svc="admin" ;;
-            # Shared modules, COPYed into each of these images.
-            exporters/lib/*)                svc="singbox-exporter xray-exporter wireguard-exporter amneziawg-exporter lantern-exporter" ;;
+            # Shared modules, COPYed into each of these images. xray, not its
+            # exporter: the access log is counted inside the xray container.
+            # Only the two exporters that keep lifetime counters carry this one.
+            exporters/lib/lifetime.py)      svc="singbox-exporter xray-exporter" ;;
+            exporters/lib/*)                svc="singbox-exporter xray wireguard-exporter amneziawg-exporter lantern-exporter" ;;
+            exporters/xray/logstats.py)     svc="xray" ;;
             exporters/*/*)                  svc="${f#exporters/}"; svc="${svc%%/*}-exporter" ;;
             scripts/conduit-entrypoint.sh)  svc="psiphon-conduit" ;;   # name mismatch
             dockerfiles/Dockerfile.psiphon) svc="psiphon-conduit" ;;   # name mismatch
@@ -529,7 +533,7 @@ check_source_rebuilds() {
     # Setup-profile one-shots never run on upgrade, so a new volume stays empty.
     if grep -q '^  tor-geoip-updater:' "$SCRIPT_DIR/docker-compose.yml" 2>/dev/null \
        && docker volume ls --format '{{.Name}}' 2>/dev/null | grep 'moav_tor_geoip' >/dev/null; then
-        if ! docker run --rm -v moav_moav_tor_geoip:/geoip alpine:3.24 \
+        if ! docker run --rm -v moav_moav_tor_geoip:/geoip alpine:3.25 \
                  test -s /geoip/geoip 2>/dev/null; then
             POST_UPDATE_SETUP_JOBS="tor-geoip-updater"
         fi

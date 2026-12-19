@@ -1,14 +1,12 @@
 FROM python:3.15-alpine
 
-# No docker CLI: this exporter reads the stats snapshots and access log the
-# xray container publishes, so it needs no access to the container runtime.
-
-# Install docker CLI (needed to tail container logs)
-
-RUN pip install --no-cache-dir maxminddb
+# No docker CLI: this exporter reads the snapshots the xray container
+# publishes, so it needs no access to the container runtime. No GeoIP either:
+# client addresses are resolved to a country inside the xray container
+# (xray/logstats.py) and never reach this one.
 
 WORKDIR /app
-COPY lib/geoip.py .
+COPY lib/lifetime.py .
 COPY xray/main.py .
 # Explicit modes: the checkout may be owner-only (umask 077) and COPY keeps that.
 RUN chmod 644 /app/*.py

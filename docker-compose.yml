@@ -63,7 +63,7 @@ services:
       context: .
       dockerfile: dockerfiles/Dockerfile.sing-box
       args:
-        SINGBOX_VERSION: ${SINGBOX_VERSION:-1.14.6}
+        SINGBOX_VERSION: ${SINGBOX_VERSION:-1.14.10}
     container_name: moav-sing-box
     restart: unless-stopped
     logging: *default-logging
@@ -362,7 +362,7 @@ services:
   # CERTBOT: TLS certificate management
   # ===========================================================================
   certbot:
-    image: ${IMAGE_CERTBOT:-certbot/certbot:v5.10.0@sha256:c5698da859429ccee0fcc299a8000368198222d1f9e789ab6e388b491e8ce06d}
+    image: ${IMAGE_CERTBOT:-certbot/certbot:v5.12.1@sha256:413b8d8eecba42541b89c2e0fa9bcc858ac110447371a7f4fd79b789283344dc}
     container_name: moav-certbot
     depends_on:
       - decoy
@@ -408,7 +408,7 @@ services:
   # DECOY: Static website (served by sing-box fallback)
   # ===========================================================================
   decoy:
-    image: ${IMAGE_NGINX:-nginx:1.31.10-alpine@sha256:7fc0fb4af7bf006aeb31aea88069976060f8f0a0a86b667126742cc17f4e31ae}
+    image: ${IMAGE_NGINX:-nginx:1.31.11-alpine@sha256:25a0ee122bb000ec1286aa01f6dd34c8e01fb1a2c730e723398c513093cdc2c8}
     container_name: moav-decoy
     restart: unless-stopped
     logging: *default-logging
@@ -547,7 +547,7 @@ services:
       context: .
       dockerfile: dockerfiles/Dockerfile.snowflake
       args:
-        SNOWFLAKE_VERSION: ${SNOWFLAKE_VERSION:-2.15.4}
+        SNOWFLAKE_VERSION: ${SNOWFLAKE_VERSION:-2.15.5}
         # prebuilt (default) = pull the official thetorproject/snowflake-proxy
         # binary; source = compile from source (set SNOWFLAKE_BINARY=source if
         # Docker Hub is unreachable for the prebuilt image).
@@ -848,6 +848,9 @@ services:
       - moav_xray_metrics:/var/lib/moav-metrics
       - ./configs/xray:/etc/xray:ro
       - moav_state:/state:ro
+      # The access log is counted per client country in this container, before
+      # it is scrubbed. Same database and path as the exporters.
+      - moav_geoip:/geoip:ro
     environment:
       - TZ=${TZ:-UTC}
       # Go >= 1.24 listens with MPTCP by default; keep it off on every Go
@@ -855,6 +858,12 @@ services:
       - GODEBUG=multipathtcp=0
       # Default on: tunneled traffic may not reach private/infra ranges.
       - EGRESS_ISOLATION=${EGRESS_ISOLATION:-on}
+      # #297: destination stats, aggregated and k-anonymous. Off by default.
+      # The same settings the sing-box exporter reads.
+      - ENABLE_SITE_ANALYTICS=${ENABLE_SITE_ANALYTICS:-false}
+      - SITE_ANALYTICS_MIN_CLIENTS=${SITE_ANALYTICS_MIN_CLIENTS:-5}
+      - SITE_ANALYTICS_TOP_N=${SITE_ANALYTICS_TOP_N:-50}
+      - SITE_ANALYTICS_BUCKET_SECONDS=${SITE_ANALYTICS_BUCKET_SECONDS:-3600}
     healthcheck:
       # `xray run -test` parses config and exits 0; `xray test` does not exist (#117).
       test: ["CMD", "/usr/local/bin/xray", "run", "-test", "-c", "/etc/xray/config.json"]
@@ -979,7 +988,7 @@ services:
   # MONITORING: Prometheus + Grafana observability stack
   # ===========================================================================
   prometheus:
-    image: ${IMAGE_PROMETHEUS:-prom/prometheus:v3.16.0@sha256:e04987641b57704f408e31f6373ba4138ecf27cb4a165d24aabb6c38fddd0f06}
+    image: ${IMAGE_PROMETHEUS:-prom/prometheus:v3.17.0@sha256:a6f2ddb4d32d78318cb4b13444db5bc15121785be19b74599ae1067a9a20761c}
     container_name: moav-prometheus
     restart: unless-stopped
     logging: *default-logging
@@ -1020,7 +1029,7 @@ services:
       - all
 
   grafana:
-    image: ${IMAGE_GRAFANA:-grafana/grafana:13.3.2@sha256:81556409ba48b2b922e0adb69a2511337d8ba7578f11962eefa6149a2d815101}
+    image: ${IMAGE_GRAFANA:-grafana/grafana:13.4.0@sha256:0dcf4655bb133fe9f477dadc16c89b28d3da234b4598221ea693c391ac0d68b2}
     container_name: moav-grafana
     restart: unless-stopped
     # Same reason as admin: the entrypoint execs grafana, so PID 1 does not reap.
@@ -1090,7 +1099,7 @@ services:
   # Uses port 2083 (Cloudflare-supported HTTPS port)
   # Setup: Add DNS record grafana.yourdomain.xyz -> server IP (Cloudflare proxied, orange cloud)
   grafana-proxy:
-    image: ${IMAGE_NGINX:-nginx:1.31.10-alpine@sha256:7fc0fb4af7bf006aeb31aea88069976060f8f0a0a86b667126742cc17f4e31ae}
+    image: ${IMAGE_NGINX:-nginx:1.31.11-alpine@sha256:25a0ee122bb000ec1286aa01f6dd34c8e01fb1a2c730e723398c513093cdc2c8}
     container_name: moav-grafana-proxy
     restart: unless-stopped
     logging: *default-logging
@@ -1283,7 +1292,9 @@ services:
       - monitoring
       - all
 
-  # Xray User Exporter - parses Xray logs for XHTTP user connection metrics
+  # Xray User Exporter - renders the snapshots the xray container publishes
+  # (stats API bytes, and the per-user/country/site counts taken from the
+  # access log before it is scrubbed). It sees no address and no destination.
   xray-exporter:
     build:
       context: ./exporters
@@ -1295,7 +1306,8 @@ services:
       - moav_net
     volumes:
       - moav_xray_metrics:/var/lib/moav-metrics:ro   # replaces the raw Docker socket
-      - moav_geoip:/geoip:ro
+      # Lifetime counters (exporters/lib/lifetime.py), so a restart does not zero them.
+      - moav_exporter_state:/var/lib/moav-exporter-state
     environment:
       - TZ=${TZ:-UTC}
     expose:
@@ -1502,7 +1514,7 @@ services:
   # Uses curlimages/curl (~9 MB) instead of python:3.11-alpine (~50 MB).
   # curl + ca-certs + gunzip (busybox) all pre-installed; no apk needed.
   geoip-updater:
-    image: curlimages/curl:8.23.0@sha256:3fb7e13e5d179a845c97d78204f3f1064d1907037f26a3ebf91710571151fd93
+    image: curlimages/curl:8.24.0@sha256:7e4453d5b75226300a567e6b7b865d8c0da503d1550bbf5cd57849d69c8d9d4c
     container_name: moav-geoip-updater
     user: "0:0"  # curlimages/curl defaults to UID 100; need root to write mounted volume
     volumes:
@@ -1529,7 +1541,7 @@ services:
   # NOT the same as the db-ip mmdb above: that one is binary MaxMind format for
   # our Python exporters, and the two are not interchangeable.
   tor-geoip-updater:
-    image: curlimages/curl:8.23.0@sha256:3fb7e13e5d179a845c97d78204f3f1064d1907037f26a3ebf91710571151fd93
+    image: curlimages/curl:8.24.0@sha256:7e4453d5b75226300a567e6b7b865d8c0da503d1550bbf5cd57849d69c8d9d4c
     container_name: moav-tor-geoip-updater
     user: "0:0"  # same reason as geoip-updater: curlimages/curl is UID 100 and cannot write the volume
     entrypoint: ["/bin/sh"]
@@ -1566,7 +1578,7 @@ services:
       context: .
       dockerfile: dockerfiles/Dockerfile.bootstrap
       args:
-        SINGBOX_VERSION: ${SINGBOX_VERSION:-1.14.6}
+        SINGBOX_VERSION: ${SINGBOX_VERSION:-1.14.10}
     container_name: moav-bootstrap
     volumes:
       - ./configs:/configs
@@ -1655,7 +1667,7 @@ services:
       args:
         GOPROXY: "${GOPROXY:-https://proxy.golang.org|https://goproxy.cn|direct}"
         GOSUMDB: "${GOSUMDB:-off}"
-        SINGBOX_VERSION: ${SINGBOX_VERSION:-1.14.6}
+        SINGBOX_VERSION: ${SINGBOX_VERSION:-1.14.10}
         WSTUNNEL_VERSION: ${WSTUNNEL_VERSION:-11.1.0}
         TRUSTTUNNEL_CLIENT_VERSION: ${TRUSTTUNNEL_CLIENT_VERSION:-1.3.0}
         AWGTOOLS_VERSION: ${AWGTOOLS_VERSION:-3.1.20260812}

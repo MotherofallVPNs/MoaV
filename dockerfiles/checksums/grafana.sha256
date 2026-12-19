@@ -2,3 +2,5 @@
 # Checked by dockerfiles/fetch-verified.sh; see docs/devdocs/CHECKSUMS.md
 e6f06cf4ad96a4809294c2e78d3ebe6bc42a79bff36ffe35eefbe502fc19aa87  13.3.2/grafana-13.3.2.linux-amd64.tar.gz
 366f33263bf92a615644b129cb1f465eb32d632e48c6157c1831ca0194385a56  13.3.2/grafana-13.3.2.linux-arm64.tar.gz
+536489fe267a1679697abd4b389223e0ed3a58a94837590ca4cf422ffe8c8d23  13.4.0/grafana-13.4.0.linux-amd64.tar.gz
+83c3437a4033011f69aeee0400c482bf54bc7abcd14cd3535a3accb5fc4fbcf4  13.4.0/grafana-13.4.0.linux-arm64.tar.gz
