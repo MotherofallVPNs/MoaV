@@ -1,20 +1,27 @@
 #!/usr/bin/env python3
-"""Render clone-history.svg from this repo's own clone traffic.
+"""Render clone-history.svg / view-history.svg from this repo's own traffic.
 
 Why this needs stored state, unlike gen-charts.py: GitHub's traffic API returns
-a FOURTEEN DAY window and nothing older. There is no lifetime clone total to
-read -- /repos/{owner}/{repo}/traffic/clones answers with at most 14 daily rows,
-so a day that drops out of that window is gone from the API forever. The history
-therefore lives in clone-history.json on the chart branch, exactly like
-star-history.json, and each run folds the current window into it.
+a FOURTEEN DAY window and nothing older. There is no lifetime total to read --
+/repos/{owner}/{repo}/traffic/clones and /traffic/views answer with at most 14
+daily rows, so a day that drops out of that window is gone from the API forever.
+The history therefore lives in clone-history.json / view-history.json on the
+chart branch, exactly like star-history.json, and each run folds the current
+window into it.
 
 That overlap is the durability: running daily against a 14-day window means up to
 thirteen consecutive runs can fail without losing a single day. The newest window
 is treated as authoritative for the days it covers, because GitHub revises recent
 counts for a while after the fact.
 
-    python3 scripts/gen-clone-history.py              # fold today's window in, render
-    python3 scripts/gen-clone-history.py --check      # offline: renderer only
+    python3 scripts/gen-clone-history.py                  # clones: fold, render
+    python3 scripts/gen-clone-history.py --metric views   # views: same, own JSON
+    python3 scripts/gen-clone-history.py --check          # offline: renderer only
+
+Both metrics share this one script because the endpoints are twins: same auth,
+same window, same response shape (the daily list is keyed `clones` or `views`,
+uniques mean cloners or visitors). Views live in their own JSON so the already
+accumulating clone-history.json keeps its exact shape and nothing breaks.
 
 CREDENTIAL, and it is not the same story as the star chart. Traffic is NOT
 public: the endpoint needs push access to the repo. A fine-grained PAT does
@@ -30,34 +37,56 @@ The counter reads "since <first date>", never "total", because the accumulated
 sum starts the day the JSON did and GitHub cannot backfill what preceded it.
 Calling that an all-time total would be a lie by rounding.
 
-UNIQUES DO NOT SUM. GitHub dedupes unique cloners within the window it reports,
-so adding up daily uniques double-counts anyone who cloned on two days -- for
-this repo that inflated 365 into 464. Clones are additive and are accumulated;
-uniques are reported only as GitHub's own figure for its current window, stored
-per run as `window_uniques`. There is no sound way to build a lifetime unique
-count out of daily rows, so the chart does not pretend to have one.
+UNIQUES DO NOT SUM. GitHub dedupes unique cloners/visitors within the window it
+reports, so adding up daily uniques double-counts anyone who came on two days --
+for this repo that inflated 365 into 464. Counts are additive and are
+accumulated; uniques are reported only as GitHub's own figure for its current
+window, stored per run as `window_uniques`. There is no sound way to build a
+lifetime unique count out of daily rows, so the chart does not pretend to have
+one.
 """
 import argparse
 import json
 import os
+import re
 import subprocess
 import sys
 from datetime import datetime, timedelta, timezone
+
+# Everything that differs between the two traffic endpoints, in one place.
+# noun/unique_noun are user-facing counter words; rows_key is the response key.
+METRICS = {
+    "clones": {
+        "endpoint": "clones", "rows_key": "clones",
+        "noun": "clones", "unique_noun": "unique cloners",
+        "title": "Clones", "legend": "clones", "line_legend": "unique/day",
+        "data_env": "CLONE_DATA", "data_default": "assets/clone-history.json",
+        "out_env": "CLONE_OUT", "out_default": "assets/clone-history.svg",
+        "merge_env": "CLONE_DATA_MERGE",
+        "aria": "Clone traffic",
+    },
+    "views": {
+        "endpoint": "views", "rows_key": "views",
+        "noun": "views", "unique_noun": "unique visitors",
+        "title": "Views", "legend": "views", "line_legend": "unique/day",
+        "data_env": "VIEW_DATA", "data_default": "assets/view-history.json",
+        "out_env": "VIEW_OUT", "out_default": "assets/view-history.svg",
+        "merge_env": "VIEW_DATA_MERGE",
+        "aria": "View traffic",
+    },
+}
 
 REPOS = [r.strip() for r in os.environ.get(
     "CLONE_REPOS", "MotherofallVPNs/MoaV").split(",") if r.strip()]
 # Pinned for the same reason gen-star-history.py pins it: an unversioned call to
 # a restricted endpoint fails in ways that look like a permissions problem.
 API_VERSION = os.environ.get("CLONE_API_VERSION", "2026-03-10")
-DATA = os.environ.get("CLONE_DATA", "assets/clone-history.json")
-OUT = os.environ.get("CLONE_OUT", "assets/clone-history.svg")
-# Folded in before appending, for the same reason the star chart needs it: the
-# chart branch is rebuilt from the default branch each run, so points gathered
-# while this sat unmerged would otherwise be dropped.
-MERGE = os.environ.get("CLONE_DATA_MERGE", "")
 # Plot at most this many trailing days, so the chart stays legible as the history
 # grows. The JSON keeps everything regardless.
 WINDOW_DAYS = int(os.environ.get("CLONE_WINDOW_DAYS", "90"))
+# The counter's "last 14 days" span: GitHub's own window size, so the number on
+# the chart matches what the repo's Insights > Traffic page shows.
+RECENT_DAYS = 14
 
 SKIPPED = []    # repos we could not read, reported once at the end
 
@@ -67,14 +96,14 @@ from chartkit import (  # noqa: E402
 )
 
 
-def fetch_window(repo):
+def fetch_window(repo, metric):
     """The API's 14-day window as {date: {"count": n, "uniques": m}}.
 
     None when the repo cannot be read. That is not an error: see the module
     docstring -- no token means render from what we already have.
     """
     cmd = ["gh", "api", "-H", f"X-GitHub-Api-Version: {API_VERSION}",
-           f"repos/{repo}/traffic/clones"]
+           f"repos/{repo}/traffic/{metric['endpoint']}"]
     env = dict(os.environ)
     token = os.environ.get("CLONE_TOKEN", "")
     if token:
@@ -98,9 +127,9 @@ def fetch_window(repo):
     except ValueError as exc:
         SKIPPED.append(f"{repo}: unparseable response ({exc})")
         return None
-    rows = payload.get("clones")
+    rows = payload.get(metric["rows_key"])
     if not isinstance(rows, list):
-        SKIPPED.append(f"{repo}: response carried no 'clones' list")
+        SKIPPED.append(f"{repo}: response carried no '{metric['rows_key']}' list")
         return None
     window = {}
     for row in rows:
@@ -152,11 +181,34 @@ def series(entry, window_days):
     return rows
 
 
-def render(repo, rows, total_clones, window_uniques, window_days, first_day):
-    """Daily clones as bars, unique cloners as a line, totals as the counter."""
-    W, H, L, R, T, B = 660, 250, 46, 18, 56, 34
+def recent_total(entry, span=RECENT_DAYS):
+    """Sum of daily counts over the trailing `span` days of stored history."""
+    days = entry.get("days") or {}
+    if not days:
+        return 0
+    last = max(days)
+    cutoff = (datetime.strptime(last, "%Y-%m-%d")
+              - timedelta(days=span - 1)).strftime("%Y-%m-%d")
+    return sum(v.get("count", 0) for d, v in days.items() if d >= cutoff)
+
+
+def out_path(base, repo, primary):
+    """clone-history.svg for the primary repo, clone-history-<name>.svg after."""
+    if repo == primary:
+        return base
+    slug = re.sub(r"[^a-z0-9]+", "-", repo.split("/")[-1].lower()).strip("-")
+    root, ext = os.path.splitext(base)
+    return f"{root}-{slug}{ext}"
+
+
+def render(repo, rows, total, entry, first_day, metric):
+    """Daily counts as bars, uniques as a line, totals as the counter."""
+    W, H, L, R, T, B = 660, 250, 46, 18, 64, 34
     if len(rows) < 2:
         return None                     # caller skips: too thin to be a chart
+
+    window_uniques = entry.get("window_uniques", 0)
+    noun, unique_noun = metric["noun"], metric["unique_noun"]
 
     ymax = max(max(c for _, c, _ in rows), 1)
     ymax = max(10, ((ymax // 10) + 1) * 10)
@@ -169,17 +221,18 @@ def render(repo, rows, total_clones, window_uniques, window_days, first_day):
         return H - B - (H - T - B) * (v / ymax)
 
     peak = max(c for _, c, _ in rows)
-    out = [text(L, 22, f"Clones · {esc(repo)}", 12, INK, "start", 600)]
+    out = [text(L, 20, f"{metric['title']} · {esc(repo)}", 12, INK, "start", 600)]
     # The counter. "since" is load-bearing, and the unique figure is scoped to
     # GitHub's own window rather than summed: see the module docstring.
-    caption = f"{total_clones:,} clones since {first_day} · peak {peak:,}/day"
+    out.append(text(L, 36, f"{total:,} {noun} since {first_day} · peak {peak:,}/day",
+                    10, MUTED, "start"))
+    recent = f"last {RECENT_DAYS} days: {recent_total(entry):,} {noun}"
     if window_uniques:
-        caption += (f" · {window_uniques:,} unique cloners in GitHub's last "
-                    f"{window_days} days")
-    out.append(text(L, 40, caption, 10, MUTED, "start"))
+        recent += f" · {window_uniques:,} {unique_noun}"
+    out.append(text(L, 50, recent, 10, MUTED, "start"))
     out.append(hgrid(W, H, ymax, L, R, T, B))
 
-    # Bars: daily clone count. Width derived from the slot so a 90-day chart and
+    # Bars: daily count. Width derived from the slot so a 90-day chart and
     # a 14-day one both look deliberate.
     slot = (W - L - R) / max(len(rows), 1)
     bw = max(1.5, min(slot * 0.72, 14.0))
@@ -205,37 +258,58 @@ def render(repo, rows, total_clones, window_uniques, window_days, first_day):
     # Legend.
     out.append(f'<rect x="{W - R - 128:.1f}" y="18" width="9" height="9" rx="1.5" '
                f'fill="{CYAN}" fill-opacity="0.55"/>')
-    out.append(text(W - R - 114, 26, "clones", 9, MUTED, "start"))
+    out.append(text(W - R - 114, 26, metric["legend"], 9, MUTED, "start"))
     out.append(f'<line x1="{W - R - 62:.1f}" y1="23" x2="{W - R - 48:.1f}" y2="23" '
                f'stroke="{GREEN}" stroke-width="2"/>')
-    out.append(text(W - R - 44, 26, "unique/day", 9, MUTED, "start"))
+    out.append(text(W - R - 44, 26, metric["line_legend"], 9, MUTED, "start"))
 
-    return frame("".join(out), W, H, label=f"Clone traffic for {repo}")
+    return frame("".join(out), W, H, label=f"{metric['aria']} for {repo}")
+
+
+def check(metric):
+    rows = [((datetime(2026, 1, 1) + timedelta(days=i)).strftime("%Y-%m-%d"),
+             10 + i, 5 + i // 2) for i in range(20)]
+    entry = {"days": {d: {"count": c, "uniques": u} for d, c, u in rows},
+             "window_uniques": 7, "window_days": 14}
+    svg = render("owner/repo", rows, sum(r[1] for r in rows), entry, rows[0][0],
+                 metric)
+    if not svg or "<svg" not in svg:
+        raise SystemExit("gen-clone-history --check: renderer produced no SVG")
+    if "since 2026-01-01" not in svg:
+        raise SystemExit("gen-clone-history --check: counter lost its 'since' date")
+    # Guards the one arithmetic mistake this chart invites.
+    if f"{sum(r[2] for r in rows):,} unique" in svg:
+        raise SystemExit("gen-clone-history --check: uniques were summed; "
+                         "GitHub dedupes them per window")
+    if f"last {RECENT_DAYS} days:" not in svg:
+        raise SystemExit("gen-clone-history --check: recent counter missing")
+    print(f"gen-clone-history --check: {metric['noun']} renderer ok")
 
 
 def main():
     ap = argparse.ArgumentParser()
+    ap.add_argument("--metric", choices=sorted(METRICS),
+                    default=os.environ.get("TRAFFIC_METRIC", "clones"),
+                    help="which traffic endpoint to accumulate and chart")
     ap.add_argument("--check", action="store_true",
                     help="offline: exercise the renderer, touch no network")
     args = ap.parse_args()
+    metric = METRICS[args.metric]
 
     if args.check:
-        rows = [((datetime(2026, 1, 1) + timedelta(days=i)).strftime("%Y-%m-%d"),
-                 10 + i, 5 + i // 2) for i in range(20)]
-        svg = render("owner/repo", rows, sum(r[1] for r in rows), 7, 14, rows[0][0])
-        if not svg or "<svg" not in svg:
-            raise SystemExit("gen-clone-history --check: renderer produced no SVG")
-        if "since 2026-01-01" not in svg:
-            raise SystemExit("gen-clone-history --check: counter lost its 'since' date")
-        # Guards the one arithmetic mistake this chart invites.
-        if f"{sum(r[2] for r in rows):,} unique" in svg:
-            raise SystemExit("gen-clone-history --check: uniques were summed; "
-                             "GitHub dedupes them per window")
-        print("gen-clone-history --check: renderer ok")
+        for m in METRICS.values():
+            check(m)
         return 0
 
-    history = load(DATA)
-    for repo, entry in load(MERGE).items():
+    data = os.environ.get(metric["data_env"], metric["data_default"])
+    out_base = os.environ.get(metric["out_env"], metric["out_default"])
+    # Folded in before appending, for the same reason the star chart needs it:
+    # the chart branch is rebuilt from the default branch each run, so points
+    # gathered while this sat unmerged would otherwise be dropped.
+    merge = os.environ.get(metric["merge_env"], "")
+
+    history = load(data)
+    for repo, entry in load(merge).items():
         if not isinstance(entry, dict):
             continue
         merged = history.setdefault(repo, {}).setdefault("days", {})
@@ -243,43 +317,48 @@ def main():
             merged.setdefault(day, row)
 
     for repo in REPOS:
-        fetched = fetch_window(repo)
+        fetched = fetch_window(repo, metric)
         if fetched is None:
             continue
         window, window_uniques = fetched
         added = fold(history, repo, window, window_uniques)
-        print(f"gen-clone-history: {repo} folded {len(window)} day(s), "
-              f"{added} new")
+        print(f"gen-clone-history: {repo} folded {len(window)} {metric['noun']} "
+              f"day(s), {added} new")
 
     if not history:
         for note in SKIPPED:
             print(f"gen-clone-history: skipped {note}", file=sys.stderr)
-        print("gen-clone-history: no history yet and nothing readable — "
-              "nothing to render", file=sys.stderr)
+        print(f"gen-clone-history: no {metric['noun']} history yet and nothing "
+              "readable — nothing to render", file=sys.stderr)
         return 0
 
-    os.makedirs(os.path.dirname(DATA) or ".", exist_ok=True)
-    with open(DATA, "w", encoding="utf-8") as fh:
+    os.makedirs(os.path.dirname(data) or ".", exist_ok=True)
+    with open(data, "w", encoding="utf-8") as fh:
         json.dump(history, fh, indent=1, sort_keys=True)
         fh.write("\n")
 
+    # One chart per repo: the primary keeps the canonical filename the READMEs
+    # embed; the rest get a -<name> suffix next to it on the chart branch.
     primary = REPOS[0] if REPOS and REPOS[0] in history else next(iter(history))
-    entry = history[primary]
-    rows = series(entry, WINDOW_DAYS)
-    all_days = sorted((entry.get("days") or {}).items())
-    total_clones = sum(v.get("count", 0) for _, v in all_days)
-    first_day = all_days[0][0] if all_days else "?"
+    ordered = [r for r in REPOS if r in history] or [primary]
+    for repo in ordered:
+        entry = history[repo]
+        rows = series(entry, WINDOW_DAYS)
+        all_days = sorted((entry.get("days") or {}).items())
+        total = sum(v.get("count", 0) for _, v in all_days)
+        first_day = all_days[0][0] if all_days else "?"
 
-    svg = render(primary, rows, total_clones, entry.get("window_uniques", 0),
-                 entry.get("window_days", 14), first_day)
-    if svg is None:
-        print(f"gen-clone-history: only {len(rows)} day(s) for {primary} — "
-              "history written, chart needs two", file=sys.stderr)
-    else:
-        os.makedirs(os.path.dirname(OUT) or ".", exist_ok=True)
-        with open(OUT, "w", encoding="utf-8") as fh:
+        svg = render(repo, rows, total, entry, first_day, metric)
+        if svg is None:
+            print(f"gen-clone-history: only {len(rows)} day(s) for {repo} — "
+                  "history written, chart needs two", file=sys.stderr)
+            continue
+        out = out_path(out_base, repo, primary)
+        os.makedirs(os.path.dirname(out) or ".", exist_ok=True)
+        with open(out, "w", encoding="utf-8") as fh:
             fh.write(svg)
-        print(f"gen-clone-history: {OUT} ({total_clones:,} clones since {first_day})")
+        print(f"gen-clone-history: {out} ({total:,} {metric['noun']} "
+              f"since {first_day})")
 
     for note in SKIPPED:
         print(f"gen-clone-history: skipped {note}", file=sys.stderr)
