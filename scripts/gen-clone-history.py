@@ -59,7 +59,7 @@ METRICS = {
     "clones": {
         "endpoint": "clones", "rows_key": "clones",
         "noun": "clones", "unique_noun": "unique cloners",
-        "title": "Clones", "legend": "clones", "line_legend": "unique/day",
+        "title": "Clones", "legend": "clones/day", "line_legend": "total",
         "data_env": "CLONE_DATA", "data_default": "assets/clone-history.json",
         "out_env": "CLONE_OUT", "out_default": "assets/clone-history.svg",
         "merge_env": "CLONE_DATA_MERGE",
@@ -68,7 +68,7 @@ METRICS = {
     "views": {
         "endpoint": "views", "rows_key": "views",
         "noun": "views", "unique_noun": "unique visitors",
-        "title": "Views", "legend": "views", "line_legend": "unique/day",
+        "title": "Views", "legend": "views/day", "line_legend": "total",
         "data_env": "VIEW_DATA", "data_default": "assets/view-history.json",
         "out_env": "VIEW_OUT", "out_default": "assets/view-history.svg",
         "merge_env": "VIEW_DATA_MERGE",
@@ -202,8 +202,8 @@ def out_path(base, repo, primary):
 
 
 def render(repo, rows, total, entry, first_day, metric):
-    """Daily counts as bars, uniques as a line, totals as the counter."""
-    W, H, L, R, T, B = 660, 250, 46, 18, 64, 34
+    """Daily counts as bars, the running total as a line on its own axis."""
+    W, H, L, R, T, B = 660, 250, 46, 50, 64, 34
     if len(rows) < 2:
         return None                     # caller skips: too thin to be a chart
 
@@ -243,10 +243,28 @@ def render(repo, rows, total, entry, first_day, metric):
                    f'height="{(H - B) - by:.1f}" rx="1.5" fill="{CYAN}" '
                    f'fill-opacity="0.55"/>')
 
-    # Uniques as a line on the same axis: it is always <= count, so it reads as a
-    # floor under the bars without needing a second scale.
-    pts = " ".join(f"{'M' if i == 0 else 'L'}{x(i):.1f},{y(u):.1f}"
-                   for i, (_, _, u) in enumerate(rows))
+    # The running total as a line. It dwarfs any single day, so it gets its own
+    # scale with labels on the RIGHT edge (in the line's color, so the two axes
+    # cannot be misread for each other). Days trimmed out of the plot window are
+    # not lost: the line starts from their sum, so it always ends at `total`.
+    baseline = max(total - sum(c for _, c, _ in rows), 0)
+    cum, run = [], baseline
+    for _, c, _ in rows:
+        run += c
+        cum.append(run)
+    ymax2 = max(cum[-1], 1)
+    step2 = 10 ** max(len(str(ymax2)) - 2, 1)
+    ymax2 = ((ymax2 // step2) + 1) * step2
+
+    def y2(v):
+        return H - B - (H - T - B) * (v / ymax2)
+
+    for i in range(5):
+        gy = H - B - (H - T - B) * (i / 4)
+        out.append(text(W - R + 4, gy + 4, f"{int(ymax2 * i / 4):,}", 9,
+                        GREEN, "start"))
+    pts = " ".join(f"{'M' if i == 0 else 'L'}{x(i):.1f},{y2(v):.1f}"
+                   for i, v in enumerate(cum))
     out.append(f'<path d="{pts}" fill="none" stroke="{GREEN}" stroke-width="2" '
                f'stroke-linejoin="round" stroke-linecap="round"/>')
 
@@ -283,6 +301,8 @@ def check(metric):
                          "GitHub dedupes them per window")
     if f"last {RECENT_DAYS} days:" not in svg:
         raise SystemExit("gen-clone-history --check: recent counter missing")
+    if ">total<" not in svg:
+        raise SystemExit("gen-clone-history --check: cumulative-line legend missing")
     print(f"gen-clone-history --check: {metric['noun']} renderer ok")
 
 
