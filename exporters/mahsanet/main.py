@@ -79,7 +79,13 @@ PAGE_PAUSE = float(os.environ.get("MAHSANET_PAGE_PAUSE", "1"))
 # Stop paging here; the aggregates then cover what was fetched and say so.
 MAX_CONFIGS = max(1, int(os.environ.get("MAHSANET_MAX_CONFIGS", "5000")))
 # Per-config series are the only unbounded ones. Above this, only aggregates.
-MAX_CONFIG_SERIES = max(0, int(os.environ.get("MAHSANET_MAX_CONFIG_SERIES", "500")))
+# The donation API key is shared across servers, so this counts the whole
+# MahsaServer account, not this server's donations: 631 configs on 2026-12-19,
+# up from 571 a day earlier. A 500 cap suppressed every per-config series
+# permanently. 1000 publishes today's list with room for it to keep growing;
+# each config costs five series, so the ceiling is ~5k, which Prometheus and
+# the top-50 table both carry comfortably.
+MAX_CONFIG_SERIES = max(0, int(os.environ.get("MAHSANET_MAX_CONFIG_SERIES", "1000")))
 HTTP_TIMEOUT = float(os.environ.get("MAHSANET_HTTP_TIMEOUT", "20"))
 # API-derived series are withdrawn once the last good poll is this old, so a
 # dead API draws a gap instead of a flat line that looks like live data.
@@ -92,6 +98,23 @@ UNAUTHORIZED_BACKOFF = max(POLL_INTERVAL, 1800)
 
 UNKNOWN = "unknown"
 MAX_STATUS_VALUES = 12
+
+# MahsaServer replaced the per-config `status` scalar with its checker's own
+# summary object: a `last_run` that is identical on every config (the checker's
+# global last run, not this config's) plus two ISP-report maps that have been
+# empty on every config observed. None of the three says anything about the
+# config carrying it, so there is no per-config status to label.
+CHECKER_STATUS_KEYS = frozenset(("last_run", "last_isp_reports_count", "max_isp_reports_count"))
+# Its own bucket, not "other": "other" has to keep meaning "a value this
+# exporter could not reduce", so that a genuinely new shape stays visible as a
+# change instead of hiding inside a label that already has 631 configs in it.
+STATUS_UNREPORTED = "unreported"
+
+# Buckets for last_xray_run, disjoint so they sum to the fetched count.
+# (label, maximum age in seconds); anything older falls into "older".
+CHECK_AGE_BUCKETS = (("1d", 86400), ("7d", 7 * 86400), ("30d", 30 * 86400))
+CHECK_AGE_OLDER = "older"
+CHECK_AGE_NEVER = "never"
 
 state_lock = threading.Lock()
 state = {
@@ -320,8 +343,53 @@ def _count(value):
     return max(0, int(value))
 
 
+def is_checker_status(value):
+    """True when `status` is MahsaServer's checker-summary object, not a status.
+
+    Matched on its keys rather than on "is a dict", so that a shape nobody has
+    seen yet still lands in "other" and shows up as something to look at. An
+    empty object counts: it carries no per-config status either.
+    """
+    return isinstance(value, dict) and set(value) <= CHECKER_STATUS_KEYS
+
+
+def checker_last_run(configs):
+    """Newest parseable status.last_run across the rows, or 0.0.
+
+    It is the same timestamp on every config -- MahsaServer's checker ran once
+    and stamped the whole list -- so any row would do; the newest is taken in
+    case a paged fetch straddles a run.
+    """
+    newest = 0.0
+    for c in configs:
+        if not isinstance(c, dict):
+            continue
+        st = c.get("status")
+        if not isinstance(st, dict):
+            continue
+        ts = parse_time(st.get("last_run"))
+        if ts and ts > newest:
+            newest = ts
+    return newest
+
+
+def check_age_bucket(checked, now):
+    """Which CHECK_AGE_BUCKETS label a last_xray_run epoch falls in."""
+    if not checked:
+        return CHECK_AGE_NEVER
+    age = now - checked
+    for label, limit in CHECK_AGE_BUCKETS:
+        if age <= limit:
+            return label
+    return CHECK_AGE_OLDER
+
+
 def _status(value):
-    """`status` is nullable and untyped in the schema: keep short scalars only."""
+    """`status` is nullable and untyped in the schema: keep short scalars only.
+
+    A scalar is labelled exactly as it was before MahsaServer changed the field,
+    so the panel keeps working if the API reverts.
+    """
     if value is None:
         return "none"
     if isinstance(value, bool):
@@ -331,6 +399,8 @@ def _status(value):
     if isinstance(value, str):
         text = _label(value)
         return text if text and len(text) <= 32 else "other"
+    if is_checker_status(value):
+        return STATUS_UNREPORTED
     return "other"
 
 
@@ -342,21 +412,30 @@ def _label(value):
 
 
 def summarize(configs, ledger_by_id=None, reported=None, truncated=False,
-              max_series=None):
+              max_series=None, now=None):
     """Fold the API's config rows into aggregates and (capped) per-config rows.
 
-    Pure. `configs` is the list of result objects; `ledger_by_id` maps a hash to
-    (user, protocol). A config in the ledger takes its protocol from there (the
-    ledger knows "reality" from "xhttp" without reading the link); one that is
-    not is named from its link's scheme and counted as untracked.
+    Pure given `now` (epoch seconds, defaulted from the clock), which only the
+    last_xray_run age buckets use. `configs` is the list of result objects;
+    `ledger_by_id` maps a hash to (user, protocol). A config in the ledger takes
+    its protocol from there (the ledger knows "reality" from "xhttp" without
+    reading the link); one that is not is named from its link's scheme and
+    counted as untracked.
     """
     ledger_by_id = ledger_by_id or {}
     max_series = MAX_CONFIG_SERIES if max_series is None else max_series
+    now = time.time() if now is None else now
     per_proto = {}
     statuses = {}
+    # Every bucket is published even at zero, so a panel keeps its series when a
+    # bucket empties instead of dropping the line.
+    check_ages = {label: 0 for label, _ in CHECK_AGE_BUCKETS}
+    check_ages[CHECK_AGE_OLDER] = 0
+    check_ages[CHECK_AGE_NEVER] = 0
     rows = []
     untracked = 0
     last_check = 0.0
+    oldest_check = 0.0
     seen = set()
     for c in configs:
         if not isinstance(c, dict):
@@ -388,8 +467,11 @@ def summarize(configs, ledger_by_id=None, reported=None, truncated=False,
             p["health_n"] += 1
         st = _status(c.get("status"))
         statuses[st] = statuses.get(st, 0) + 1
+        check_ages[check_age_bucket(checked, now)] += 1
         if checked and checked > last_check:
             last_check = checked
+        if checked and (oldest_check == 0.0 or checked < oldest_check):
+            oldest_check = checked
         rows.append({"config": cid or UNKNOWN, "user": _label(user), "protocol": proto,
                      "active": 1 if active else 0, "consumed": consumed, "ratings": ratings,
                      "health": health, "checked": checked})
@@ -411,6 +493,9 @@ def summarize(configs, ledger_by_id=None, reported=None, truncated=False,
         "statuses": statuses,
         "untracked": untracked,
         "last_check": last_check,
+        "oldest_check": oldest_check,
+        "check_ages": check_ages,
+        "checker_last_run": checker_last_run(configs),
         "rows": detail,
         "detail_omitted": fetched > max_series,
     }
@@ -693,11 +778,20 @@ def render(snap, now=None):
                "Configs whose health_status_percent is a number.",
                [((("protocol", p),), pp[p]["health_n"]) for p in protos])
         metric("moav_mahsanet_configs_by_status", "gauge",
-               "Configs by MahsaServer's status field, as sent (\"none\" when null).",
+               "Configs by MahsaServer's status field, as sent (\"none\" when null, \"unreported\" when MahsaServer sends its checker-summary object in place of a per-config status, \"other\" when the value is a shape this exporter cannot reduce to a label).",
                [((("status", s),), n) for s, n in sorted(summary["statuses"].items())])
+        metric("moav_mahsanet_checker_last_run_seconds", "gauge",
+               "Unix time of the last run of MahsaServer's own config checker, from status.last_run. One timestamp for MahsaServer's whole checker, identical on every config and shared by all of them: it is not when this server's configs were checked, and not a per-config value (0: not sent, or unparseable).",
+               [((), int(summary.get("checker_last_run") or 0))])
         metric("moav_mahsanet_last_check_timestamp_seconds", "gauge",
                "Newest last_xray_run among the listed configs (0: none checked).",
                [((), int(summary["last_check"]))])
+        metric("moav_mahsanet_oldest_check_timestamp_seconds", "gauge",
+               "Oldest last_xray_run among the listed configs that carry one (0: none checked).",
+               [((), int(summary.get("oldest_check") or 0))])
+        metric("moav_mahsanet_configs_by_check_age", "gauge",
+               "Listed configs by how long ago MahsaServer's checker last ran Xray against them (last_xray_run), in disjoint buckets that sum to moav_mahsanet_configs_fetched: \"1d\", \"7d\", \"30d\" are at most that old, \"older\" is older than 30 days, \"never\" has no usable timestamp.",
+               [((("age", a),), n) for a, n in sorted((summary.get("check_ages") or {}).items())])
         metric("moav_mahsanet_config_detail_omitted", "gauge",
                "1 when there are more configs than MAHSANET_MAX_CONFIG_SERIES, so per-config series are not published.",
                [((), 1 if summary["detail_omitted"] else 0)])

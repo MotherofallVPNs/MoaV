@@ -288,6 +288,77 @@ check("above MAHSANET_MAX_CONFIG_SERIES only aggregates are published",
 check("an unbounded status field is folded to a bounded label set",
       len(s2["statuses"]) <= m.MAX_STATUS_VALUES and sum(s2["statuses"].values()) == 30, len(s2["statuses"]))
 
+# --- the shape MahsaServer actually sends now --------------------------------------
+# Probed read-only on 2026-12-19: all 500 sampled configs carry `status` as this
+# object -- a last_run identical across the whole list (the checker's own global
+# run, not this config's) and two ISP-report maps empty on every row. None of it
+# is a status value, so labelling it "other" dropped all 631 configs into one
+# meaningless bucket and the panel stopped carrying information.
+CHECKER = {"last_run": "2026-12-19T11:30:00.007710+00:00",
+           "max_isp_reports_count": {}, "last_isp_reports_count": {}}
+check("MahsaServer's checker-summary object is not labelled 'other'",
+      m._status(CHECKER) == "unreported", m._status(CHECKER))
+check("an empty status object is 'unreported' too: it reports no status either",
+      m._status({}) == "unreported", m._status({}))
+# The recogniser is keyed on the shape, not on "is a dict", so the next change
+# upstream shows up as a label nobody chose instead of hiding in "unreported".
+check("a status shape nobody has seen stays 'other', so a further change stays visible",
+      m._status({"state": "up"}) == "other" and m._status([1]) == "other"
+      and m._status(dict(CHECKER, extra=1)) == "other",
+      (m._status({"state": "up"}), m._status([1]), m._status(dict(CHECKER, extra=1))))
+scalars = [(None, "none"), ("blocked", "blocked"), (True, "true"), (False, "false"),
+           (3, "3"), (2.5, "2.5"), ("x" * 40, "other"), ("", "other")]
+wrong = [(v, m._status(v)) for v, w in scalars if m._status(v) != w]
+check("a genuine scalar status is still labelled exactly as before, in case the API reverts",
+      not wrong, wrong)
+
+# status.last_run is the one live field in that object: when MahsaServer's checker
+# last ran. Nothing exported it before, so the only field with a signal in it was
+# being thrown away along with the rest.
+run_at = m.parse_time(CHECKER["last_run"])
+live = [dict(CONFIGS[0], hash="k%d" % i, status=CHECKER) for i in range(3)]
+check("status.last_run is read as the checker's last run",
+      int(m.summarize(live, {})["checker_last_run"]) == int(run_at),
+      m.summarize(live, {})["checker_last_run"])
+bogus = [b for b in ({"last_run": "not a date"}, {"last_run": None}, {"last_run": {}},
+                     {"last_run": 1766000000}, {}, None, "blocked", [])
+         if m.summarize([dict(CONFIGS[0], status=b)], {})["checker_last_run"] != 0.0]
+check("a malformed, absent or non-object status.last_run yields 0, not a bogus time or a crash",
+      not bogus, bogus)
+
+# Most configs have not been checked since October -- 2026-10-29/30 on nearly every
+# row against a handful on the current day. Bucketed by age so that stays visible
+# without a per-config timestamp series, which would be 631 series for one field.
+NOW = m.parse_time("2026-12-19T20:00:00Z")
+aged = ([dict(CONFIGS[0], hash="old%d" % i, last_xray_run="2026-10-29T23:59:00Z") for i in range(7)]
+        + [dict(CONFIGS[0], hash="new%d" % i, last_xray_run="2026-12-19T19:00:00Z") for i in range(2)]
+        + [dict(CONFIGS[0], hash="wk%d" % i, last_xray_run="2026-12-15T12:00:00Z") for i in range(3)]
+        + [dict(CONFIGS[0], hash="mo%d" % i, last_xray_run="2026-11-30T12:00:00Z") for i in range(4)]
+        + [dict(CONFIGS[0], hash="nil%d" % i, last_xray_run=None) for i in range(2)])
+sa = m.summarize(aged, {}, now=NOW)
+check("last_xray_run is bucketed by age, disjointly and summing to the fetched count",
+      sa["check_ages"] == {"1d": 2, "7d": 3, "30d": 4, "older": 7, "never": 2}
+      and sum(sa["check_ages"].values()) == sa["fetched"], sa["check_ages"])
+check("the oldest and the newest last_xray_run are both reported",
+      (int(sa["oldest_check"]), int(sa["last_check"]))
+      == (int(m.parse_time("2026-10-29T23:59:00Z")), int(m.parse_time("2026-12-19T19:00:00Z"))),
+      (sa["oldest_check"], sa["last_check"]))
+
+# --- the per-config series cap -------------------------------------------------------
+# MahsaServer listed 631 configs on 2026-12-19 (571 the day before) against a cap of
+# 500, so every per-config series was suppressed and the top-50 table was blank for
+# as long as that held. The default has to clear today's list with headroom.
+at_scale = [dict(CONFIGS[0], hash="c%05d" % i, status=CHECKER) for i in range(631)]
+s631 = m.summarize(at_scale, {})
+check("631 configs -- what MahsaServer lists today -- publish per-config series on the default cap",
+      m.MAX_CONFIG_SERIES >= 631 and not s631["detail_omitted"] and len(s631["rows"]) == 631,
+      (m.MAX_CONFIG_SERIES, s631["detail_omitted"], len(s631["rows"])))
+over = m.summarize([dict(CONFIGS[0], hash="d%05d" % i) for i in range(m.MAX_CONFIG_SERIES + 1)], {})
+check("the truncation guard still fires above the cap, with the aggregates intact",
+      over["detail_omitted"] and over["rows"] == []
+      and over["per_proto"]["reality"]["active"] == m.MAX_CONFIG_SERIES + 1,
+      (over["detail_omitted"], len(over["rows"]), m.MAX_CONFIG_SERIES))
+
 # --- exposition -------------------------------------------------------------------
 def snap(**kw):
     base = dict(m.state); base["polls"] = dict(m.state["polls"]); base.update(kw)
@@ -309,9 +380,43 @@ check("aggregates are published per protocol and state",
 # Dashboards read every gauge raw; a name ending _total would trip the raw-counter gate.
 gauges = [n for n in names if n.endswith("_total") and n != "moav_mahsanet_api_polls_total"]
 check("only the poll counter is named _total (everything else is a gauge)", not gauges, gauges)
+# The new shape, through the exposition: the status panel must read "unreported",
+# the checker's own last run must be a gauge, and the age buckets must all appear.
+live_sum = m.summarize(live + aged, {}, now=NOW)
+ltext = m.render(snap(configured=True, api_up=True, last_status=200, last_success=1000,
+                      summary=live_sum, ledger=led, ledger_readable=True), now=1001)
+llines = [l for l in ltext.splitlines() if l and not l.startswith("#")]
+check("the status panel's series reads unreported, not other",
+      'moav_mahsanet_configs_by_status{status="unreported"} %d' % len(live) in llines
+      and not any(l.startswith('moav_mahsanet_configs_by_status{status="other"}') for l in llines),
+      [l for l in llines if l.startswith("moav_mahsanet_configs_by_status")])
+check("the checker's last run is published as a gauge in unix seconds",
+      "moav_mahsanet_checker_last_run_seconds %d" % int(run_at) in llines,
+      [l for l in llines if l.startswith("moav_mahsanet_checker_last_run_seconds")])
+help_line = next((h for h in ltext.splitlines()
+                  if h.startswith("# HELP moav_mahsanet_checker_last_run_seconds")), "")
+check("its HELP says it is MahsaServer's checker, shared by every config, not a per-config value",
+      "checker" in help_line and "every config" in help_line and "not a per-config" in help_line,
+      help_line)
+check("an unparseable checker last_run publishes 0, and never a partial or negative time",
+      "moav_mahsanet_checker_last_run_seconds 0" in [
+          l for l in m.render(snap(configured=True, api_up=True, last_status=200, last_success=1000,
+                                   summary=m.summarize([dict(CONFIGS[0], status={"last_run": "nope"})], {}),
+                                   ledger=led, ledger_readable=True), now=1001).splitlines()])
+check("every last_xray_run age bucket is published, the empty ones included",
+      all('moav_mahsanet_configs_by_check_age{age="%s"} ' % a in ltext
+          for a in ("1d", "7d", "30d", "older", "never")),
+      [l for l in llines if l.startswith("moav_mahsanet_configs_by_check_age")])
+check("the age buckets sum to the configs fetched, so no config is counted twice or lost",
+      sum(int(l.rsplit(" ", 1)[1]) for l in llines
+          if l.startswith("moav_mahsanet_configs_by_check_age")) == live_sum["fetched"],
+      live_sum["fetched"])
+
 stale = m.render(full, now=1000 + m.STALE_AFTER + 1)
 check("API-derived series are withdrawn once the last good poll is stale",
       "moav_mahsanet_configs{" not in stale and "moav_mahsanet_config_consumed{" not in stale
+      and "moav_mahsanet_checker_last_run_seconds" not in stale
+      and "moav_mahsanet_configs_by_check_age" not in stale
       and "moav_mahsanet_api_up 1" in stale)
 check("ledger series do not depend on the API", 'moav_mahsanet_donated_user{user="mahsa01"} 1' in stale)
 idle = m.render(snap(), now=5)
@@ -460,6 +565,22 @@ nodesc = sorted(p.get("title") for p in d["panels"] if p.get("type") not in ("ro
 print("NODESC=%s" % (nodesc or "none"))
 # The share link and the API key are never queryable.
 print("URLLABEL=%s" % (sorted({t for t, e in exprs if re.search(r"\burl\b|api_key", e)}) or "none"))
+# A description that quotes the per-config series cap must quote the exporter's
+# real default. It read "(500)" while the default was raised to clear a 631-config
+# list, which is exactly the kind of number that goes stale unnoticed.
+cap = re.search(r'"MAHSANET_MAX_CONFIG_SERIES",\s*"(\d+)"', src["moav_mahsanet_"])
+cap = cap.group(1) if cap else "unparsed"
+print("CAP=%s" % cap)
+stale_cap = sorted({p.get("title") for p in d["panels"]
+                    for n in re.findall(r"MAHSANET_MAX_CONFIG_SERIES[^.]*?\((\d+)\)",
+                                        p.get("description") or "")
+                    if n != cap})
+print("STALECAP=%s" % (stale_cap or "none"))
+# "other" is now a label the exporter emits only for a shape it could not reduce.
+# A description still telling the operator every config falls into it is wrong.
+old_other = sorted({p.get("title") for p in d["panels"]
+                    if re.search(r"falls into (the )?other", p.get("description") or "")})
+print("OLDOTHER=%s" % (old_other or "none"))
 PY
 )
 grep -qx 'MISSING=none' <<<"$out" \
@@ -480,6 +601,12 @@ grep -qx 'NODESC=none' <<<"$out" \
 grep -qx 'URLLABEL=none' <<<"$out" \
     && ok "no panel queries a share link or the API key" \
     || bad "a panel references a url/api_key label: $(grep '^URLLABEL=' <<<"$out")"
+grep -qx 'STALECAP=none' <<<"$out" \
+    && ok "panels quoting MAHSANET_MAX_CONFIG_SERIES quote the exporter's real default ($(sed -n 's/^CAP=//p' <<<"$out"))" \
+    || bad "a panel description quotes a stale MAHSANET_MAX_CONFIG_SERIES: $(grep '^STALECAP=' <<<"$out") vs $(grep '^CAP=' <<<"$out")"
+grep -qx 'OLDOTHER=none' <<<"$out" \
+    && ok "no panel still says configs fall into the 'other' status bucket" \
+    || bad "a panel description still claims configs land in 'other': $(grep '^OLDOTHER=' <<<"$out")"
 
 echo ""
 echo "  passed: $pass   failed: $fail"
