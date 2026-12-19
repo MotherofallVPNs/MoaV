@@ -917,7 +917,7 @@
         }
       ],
       "type": "table",
-      "description": "Per-user connections and bytes. Counted since Xray last restarted; not scoped to the time picker."
+      "description": "Per-user connections and bytes. Lifetime totals, kept across Xray and exporter restarts; not scoped to the time picker."
     },
     {
       "id": 6,
