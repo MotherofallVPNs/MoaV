@@ -397,6 +397,25 @@ cmd_apply() {
         exit 13
     fi
 
+    # Tor's geoip database decays: `moav update` only ever schedules the updater
+    # when /geoip/geoip is missing or empty, so once installed it was never
+    # refreshed again and every month pushed more client IPs outside it, growing
+    # Snowflake's unknown-country share. (Observed: a node still carrying the
+    # copy it was built with, four months old.) Refresh it on every full apply
+    # instead. It is cheap: the job is two `curl -z` conditional GETs, so an
+    # unchanged upstream answers 304, transfers nothing and keeps the file.
+    #
+    # Deliberately not driven from `moav update`: POST_UPDATE_SETUP_JOBS feeds
+    # the "nothing left to apply" test there, so scheduling it unconditionally
+    # would make every no-op update report itself as pending and ask for a
+    # `moav apply` that has nothing to do.
+    if $full \
+       && grep -q '^  tor-geoip-updater:' "$SCRIPT_DIR/docker-compose.yml" 2>/dev/null \
+       && docker volume ls --format '{{.Name}}' 2>/dev/null | grep -q 'moav_tor_geoip' \
+       && [[ " $setup_jobs " != *" tor-geoip-updater "* ]]; then
+        setup_jobs="${setup_jobs:+$setup_jobs }tor-geoip-updater"
+    fi
+
     # A volume this release added: its setup job never ran here. Best effort.
     local job
     for job in $setup_jobs; do
