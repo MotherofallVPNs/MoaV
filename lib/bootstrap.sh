@@ -23,9 +23,9 @@ check_bootstrap() {
         local has_keys
         # Pull outside the 3s probe: a first-time pull of the pinned tag would
         # time out and misreport the volume as empty.
-        docker image inspect alpine:3.24 >/dev/null 2>&1 \
-            || timeout 120 docker pull -q alpine:3.24 >/dev/null 2>&1 || true
-        has_keys=$(timeout 3 docker run --rm -v moav_moav_state:/state alpine:3.24 sh -c "ls /state/keys 2>/dev/null | head -1" 2>/dev/null || echo "")
+        docker image inspect alpine:3.25 >/dev/null 2>&1 \
+            || timeout 120 docker pull -q alpine:3.25 >/dev/null 2>&1 || true
+        has_keys=$(timeout 3 docker run --rm -v moav_moav_state:/state alpine:3.25 sh -c "ls /state/keys 2>/dev/null | head -1" 2>/dev/null || echo "")
         if [[ -n "$has_keys" ]]; then
             return 0  # Bootstrap has been run
         fi
@@ -284,7 +284,7 @@ cmd_domainless() {
     # Clear bootstrap flag if exists
     if check_bootstrap; then
         info "Clearing previous bootstrap to regenerate configs..."
-        docker run --rm -v moav_moav_state:/state alpine:3.24 rm -f /state/.bootstrapped 2>/dev/null || true
+        docker run --rm -v moav_moav_state:/state alpine:3.25 rm -f /state/.bootstrapped 2>/dev/null || true
     fi
 
     echo ""
@@ -331,7 +331,7 @@ cmd_bootstrap() {
         fi
         # Clear the bootstrapped flag so bootstrap.sh doesn't exit early
         info "Clearing bootstrap flag..."
-        docker run --rm -v moav_moav_state:/state alpine:3.24 rm -f /state/.bootstrapped
+        docker run --rm -v moav_moav_state:/state alpine:3.25 rm -f /state/.bootstrapped
     else
         local domain=$(get_env_val "DOMAIN" ".env")
         info "Bootstrap will perform first-time setup:"
