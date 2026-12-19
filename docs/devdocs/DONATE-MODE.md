@@ -62,6 +62,20 @@ config: `is_active`, `health_status_percent`, `num_consumed`,
 no quota, no usage endpoint. The exporter publishes those fields as
 `moav_mahsanet_*` and nothing it would have to invent.
 
+Two of those fields no longer carry a per-config value, and the exporter says so
+rather than inventing one. `health_status_percent` is an empty object on every
+config, so `moav_mahsanet_health_reported_configs` is 0 and the health panels are
+blank. `status` is an object holding MahsaServer's own checker summary -- a
+`last_run` identical on every config in the list plus two ISP-report maps that
+have been empty on every one of them -- so those configs are counted under
+`moav_mahsanet_configs_by_status{status="unreported"}`, not under `other`, which
+is kept for a shape the exporter could not reduce at all. The one live field in
+that object is published separately as `moav_mahsanet_checker_last_run_seconds`:
+MahsaServer's checker freshness, shared by the whole list and not per config.
+`last_xray_run` is still a real per-config timestamp, but most configs sit months
+behind the checker's last run, which `moav_mahsanet_configs_by_check_age` buckets
+by age instead of publishing a timestamp series per config.
+
 **What donated users do on this server.** A donated config is an ordinary
 sing-box or Xray user, so it already has per-user series
 (`singbox_user_connections`, `singbox_user_bytes_up/down`,
