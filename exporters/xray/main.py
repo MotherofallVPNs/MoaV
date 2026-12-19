@@ -2,22 +2,26 @@
 """
 Xray User Prometheus Exporter
 
-Parses Xray container logs for connection metrics and queries the
-Xray Stats API (gRPC via dokodemo-door) for per-user traffic data.
+Renders two kinds of snapshot the xray container publishes to the shared
+metrics volume. Neither is a log:
+
+  * xray-stats-{user,inbound}.json -- the Stats API (gRPC on 127.0.0.1:10085
+    inside the xray container): bytes per user and per inbound.
+  * xray-logstats.json -- connections per user, per client country and per
+    destination site, counted from the access log by logstats.py inside the
+    xray container before the log is scrubbed. This process never sees a
+    client address or a destination.
 """
 
 import json
-import re
 import os
 import time
 import threading
 from http.server import HTTPServer, BaseHTTPRequestHandler
 from collections import defaultdict
-from geoip import GeoIPLookup
 
 # Metrics storage
 user_connections = defaultdict(int)  # user -> total connections
-user_last_seen = {}  # user -> timestamp
 active_users = set()  # users seen in last 5 minutes
 user_upload = defaultdict(int)  # user -> upload bytes (cumulative)
 user_download = defaultdict(int)  # user -> download bytes (cumulative)
@@ -27,25 +31,21 @@ traffic_total = {"up": 0, "down": 0}
 inbound_upload = defaultdict(int)  # inbound_tag -> upload bytes (cumulative)
 inbound_download = defaultdict(int)  # inbound_tag -> download bytes (cumulative)
 country_connections = defaultdict(int)  # country -> total connections
-user_country = {}  # user -> last seen country code
+active_users_by_country = {}  # country -> users active in the last 5 minutes
+site_metric_lines = []  # moav_site_* exposition lines, as sitestats rendered them
+
+# The logstats snapshot counts from zero each time its writer starts. These
+# hold the last value read per key, so the series above only ever advance.
+logstats_epoch = None
+logstats_seen_users = {}
+logstats_seen_countries = {}
 
 # Lock for thread safety
 metrics_lock = threading.Lock()
 
-# GeoIP lookup
-geoip = GeoIPLookup()
-
-# Regex to parse Xray access log lines with source IP
-# Format: IP:port accepted tcp:destination:port email:user@moav
-IP_EMAIL_PATTERN = re.compile(
-    r'(\d+\.\d+\.\d+\.\d+):\d+\s+accepted\s+.*?email:\s*(\S+?)@moav'
-)
-# Fallback patterns (without IP)
-EMAIL_PATTERN = re.compile(r'email:\s*(\S+?)@moav')
-BRACKET_PATTERN = re.compile(r'\[([^\]]+?)@moav\]')
-
-# Active window in seconds (5 minutes)
-ACTIVE_WINDOW = 300
+# A logstats snapshot older than this says nothing about who is active now
+# (its writer republishes at least every 15s while xray runs).
+LOGSTATS_STALE = 90
 
 # Stats query interval (seconds)
 STATS_INTERVAL = 15
@@ -54,52 +54,58 @@ STATS_INTERVAL = 15
 stats_query_count = 0
 
 
-def parse_log_line(line: str) -> bool:
-    """Parse a log line and update metrics. Returns True if parsed."""
-    if 'accepted' not in line:
+def read_logstats(now=None):
+    """Fold the log-derived snapshot into the counters. True if one was read.
+
+    logstats.py, in the xray container, counts each access line while it still
+    names the user, the client and the destination, and publishes the totals
+    only. Counters are advanced by the difference from the last reading, the
+    way the stats API byte counters are, so a restart of xray does not reset
+    what this exporter reports. A writer that starts again hands over the
+    final totals of the one before it ("previous"), so what was counted between
+    the last reading and the restart is not lost either.
+    """
+    global logstats_epoch, active_users, active_users_by_country, site_metric_lines
+    state_dir = os.environ.get("XRAY_STATE_DIR", "/var/lib/moav-metrics")
+    path = os.path.join(state_dir, "xray-logstats.json")
+    try:
+        with open(path) as fh:
+            snap = json.load(fh)
+    except (OSError, ValueError):
+        return False
+    if not isinstance(snap, dict):
         return False
 
-    source_ip = None
-    username = None
+    now = time.time() if now is None else now
+    fresh = now - float(snap.get("written") or 0) <= LOGSTATS_STALE
+    epoch = snap.get("epoch")
 
-    # Try to extract both IP and email
-    ip_match = IP_EMAIL_PATTERN.search(line)
-    if ip_match:
-        source_ip = ip_match.group(1)
-        username = ip_match.group(2)
-    else:
-        # Fallback: extract email only
-        match = EMAIL_PATTERN.search(line)
-        if not match:
-            match = BRACKET_PATTERN.search(line)
-        if not match:
-            return False
-        username = match.group(1)
-
-    now = time.time()
-    country = geoip.lookup(source_ip) if source_ip else "XX"
+    def fold(totals):
+        for store, seen, key in ((user_connections, logstats_seen_users, "user_connections"),
+                                 (country_connections, logstats_seen_countries, "country_connections")):
+            for name, value in (totals.get(key) or {}).items():
+                if isinstance(value, int):
+                    store[name] += _advance(seen, name, value)
 
     with metrics_lock:
-        user_connections[username] += 1
-        user_last_seen[username] = now
-        country_connections[country] += 1
-        if source_ip:
-            user_country[username] = country
-
+        if epoch != logstats_epoch:
+            # The writer started again and counts from zero. First settle what
+            # the one we were reading counted after our last look at it.
+            previous = snap.get("previous")
+            if (logstats_epoch is not None and isinstance(previous, dict)
+                    and previous.get("epoch") == logstats_epoch):
+                fold(previous)
+            logstats_seen_users.clear()
+            logstats_seen_countries.clear()
+            logstats_epoch = epoch
+        fold(snap)
+        active_users = set(snap.get("active_users") or []) if fresh else set()
+        active_users_by_country = dict(snap.get("active_users_by_country") or {}) if fresh else {}
+        # Rendered by sitestats.py in the xray container; passed through as is.
+        site_metric_lines = [l for l in (snap.get("site_metrics") or [])
+                             if isinstance(l, str)
+                             and l.startswith(("moav_site_", "# HELP moav_site_", "# TYPE moav_site_"))]
     return True
-
-
-def update_active_users():
-    """Update the set of active users based on last seen time."""
-    global active_users
-    now = time.time()
-    cutoff = now - ACTIVE_WINDOW
-
-    with metrics_lock:
-        active_users = {
-            user for user, last_seen in user_last_seen.items()
-            if last_seen > cutoff
-        }
 
 
 def _run_statsquery(pattern):
@@ -229,70 +235,16 @@ def parse_inbound_stats(output: str):
                     inbound_download[tag] = value
 
 
-def tail_access_log():
-    """Tail the xray access log published to the shared metrics volume.
-
-    Previously this ran `docker logs -f moav-xray`, which needed the raw Docker
-    socket mounted. xray writes its ACCESS log to a file (its error log still goes
-    to stdout, so `moav logs xray` is unchanged), so the events are read from
-    there instead. Handles truncation: the xray container caps this file, and on
-    shrink we reopen from the start rather than sitting at a stale offset.
-    """
-    state_dir = os.environ.get("XRAY_STATE_DIR", "/var/lib/moav-metrics")
-    path = os.path.join(state_dir, "xray-access.log")
-    print(f"Starting access-log tailer: {path}")
-
-    fh = None
-    inode = None
-    while True:
-        try:
-            if fh is None:
-                if not os.path.exists(path):
-                    time.sleep(5)
-                    continue
-                fh = open(path, "r", errors="replace")
-                st = os.fstat(fh.fileno())
-                inode = st.st_ino
-                fh.seek(0, os.SEEK_END)   # only new events matter
-                print(f"Access-log tailer attached to {path}")
-
-            line = fh.readline()
-            if line:
-                if "accepted" in line and "moav" in line:
-                    if parse_log_line(line):
-                        update_active_users()
-                continue
-
-            # No data: detect truncation (file shrank) or replacement (new inode).
-            try:
-                st_path = os.stat(path)
-                pos = fh.tell()
-                if st_path.st_size < pos or st_path.st_ino != inode:
-                    print("Access log rotated/truncated - reattaching")
-                    fh.close()
-                    fh = None
-                    continue
-            except FileNotFoundError:
-                fh.close()
-                fh = None
-                continue
-            time.sleep(1)
-
-        except Exception as exc:
-            print(f"Access-log tailer error: {exc}")
-            if fh is not None:
-                try:
-                    fh.close()
-                except Exception:
-                    pass
-                fh = None
-            time.sleep(5)
-
 def periodic_update():
-    """Periodically update active users and query stats API."""
+    """Periodically read the snapshots the xray container publishes."""
+    warned = False
     while True:
+        if not read_logstats() and not warned:
+            print("xray logstats snapshot not readable yet "
+                  "(the xray container publishes it; per-user connection, "
+                  "country and site series stay empty until it does)")
+            warned = True
         time.sleep(STATS_INTERVAL)
-        update_active_users()
         query_xray_stats()
 
 
@@ -379,12 +331,12 @@ class MetricsHandler(BaseHTTPRequestHandler):
                 # Active users by country
                 output.append('# HELP xray_active_users_by_country Active users by source country')
                 output.append('# TYPE xray_active_users_by_country gauge')
-                active_country_counts = defaultdict(int)
-                for user in active_users:
-                    c = user_country.get(user, "XX")
-                    active_country_counts[c] += 1
-                for country, count in sorted(active_country_counts.items()):
+                for country, count in sorted(active_users_by_country.items()):
                     output.append(f'xray_active_users_by_country{{country="{country}"}} {count}')
+
+                # Destination sites: aggregate and k-anonymous, the same series
+                # the sing-box exporter emits. See exporters/lib/sitestats.py.
+                output.extend(site_metric_lines)
 
             self.wfile.write('\n'.join(output).encode())
 
@@ -404,11 +356,7 @@ class MetricsHandler(BaseHTTPRequestHandler):
 def main():
     port = 9103
 
-    # Start log tailer in background thread
-    tailer_thread = threading.Thread(target=tail_access_log, daemon=True)
-    tailer_thread.start()
-
-    # Start periodic update thread (active users + stats API)
+    # Start periodic update thread (logstats snapshot + stats API snapshots)
     update_thread = threading.Thread(target=periodic_update, daemon=True)
     update_thread.start()
 
