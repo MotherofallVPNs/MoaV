@@ -444,6 +444,10 @@ const("moav_mahsanet_exporter_up", 1); const("moav_mahsanet_env_file_stale", 0)
 # num_consumed is a gauge: it climbs 2 a minute, and a config is deleted at t100 (-500).
 S['moav_mahsanet_consumed{protocol="reality"}'] = [1000 + 2 * t - (500 if t >= 100 else 0) for t in range(N)]
 S['moav_mahsanet_consumed{protocol="hysteria2"}'] = [50 + t for t in range(N)]
+# The served panels only count a step when MahsaServer returned its whole list at
+# both ends of it. Here every poll is complete, so the gate changes no number --
+# which is the point: it must not cost anything on a healthy fetch.
+const("moav_mahsanet_configs_reported", 571); const("moav_mahsanet_configs_fetched", 571)
 const('moav_mahsanet_health_percent_sum{protocol="reality"}', 170); const('moav_mahsanet_health_reported_configs{protocol="reality"}', 2)
 const('moav_mahsanet_health_percent_sum{protocol="hysteria2"}', 90); const('moav_mahsanet_health_reported_configs{protocol="hysteria2"}', 1)
 
@@ -507,6 +511,21 @@ case(expr("MahsaServer API (now)"), [("{}", -1)])
 # An exporter image from before the flag existed (dashboard updated first).
 out += group({"moav_mahsanet_configured": [1] * N, "moav_mahsanet_api_up": [0] * N, "moav_mahsanet_exporter_up": [1] * N})
 case(expr("MahsaServer API (now)"), [("{}", 1)])
+
+# A short page from MahsaServer. num_consumed is summed over the configs that
+# came back, so a partial fetch collapses it for one poll and the next poll
+# restores it. The rebound is not traffic: it is the missing configs' lifetime
+# totals reappearing. Counting it read 52.6M served over 6h in production when
+# the all-time total across every protocol was 53.3M.
+# Here the dip costs 9000 and spans one whole 5m step. Ungated the panel would
+# report 9110; the gate drops the collapse and the rebound and leaves the ten
+# untouched steps, so it must read 100.
+SP = {"moav_mahsanet_configs_reported": [571] * N,
+      "moav_mahsanet_configs_fetched": [502 if 80 <= t <= 84 else 571 for t in range(N)]}
+SP['moav_mahsanet_consumed{protocol="reality"}'] = [
+    1000 + 2 * t - (9000 if 80 <= t <= 84 else 0) for t in range(N)]
+out += group(SP)
+case(expr("Served (selected range)"), [("{}", 10 * 10)])
 open(sys.argv[2], "w").write("\n".join(out) + "\n")
 PY
 
@@ -515,6 +534,7 @@ if [ "$rc" -eq 0 ]; then
     ok "MahsaNet: range tiles, rate and share count donated users only, across both engines"
     ok "MahsaNet: per-user and per-protocol bars add up to the tiles; ten named, the rest in Other"
     ok "MahsaNet: a deleted config does not inflate times served (num_consumed is a gauge)"
+    ok "MahsaNet: a short page from MahsaServer does not inflate times served when it rebounds"
     ok "MahsaNet: without the ledger series the donated half is empty, not the whole server"
     ok "MahsaNet: a .env replaced under a running exporter reads 'Restart exporter', not 'Not configured'"
 else
