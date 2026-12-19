@@ -1006,7 +1006,7 @@
       "id": 14,
       "type": "table",
       "title": "Configs on MahsaServer, top 50 by times served (now)",
-      "description": "The 50 configs with the highest num_consumed among those MahsaServer lists for this donation API key, as of the last poll. A snapshot: the time picker does not change it, and Served is MahsaServer's lifetime hand-out count for that config, not a count for the selected range. Config is MahsaServer's own identifier, never the share link. User is the local user who donated it, read from this server's donations ledger, and is blank for a config the ledger does not record: the donation API key is shared between servers, so this list covers the whole MahsaServer account rather than only what this server donated, which is what the Not in this server's ledger tile counts. Health and Last check come from MahsaServer's own checker, and Health stays blank while it sends no score. The whole table is empty whenever MahsaServer lists more configs than MAHSANET_MAX_CONFIG_SERIES (500), which it does at present: per-config series are dropped to bound cardinality, and only the aggregate panels above still cover every config.",
+      "description": "The 50 configs with the highest num_consumed among those MahsaServer lists for this donation API key, as of the last poll. A snapshot: the time picker does not change it, and Served is MahsaServer's lifetime hand-out count for that config, not a count for the selected range. Config is MahsaServer's own identifier, never the share link. User is the local user who donated it, read from this server's donations ledger, and is blank for a config the ledger does not record: the donation API key is shared between servers, so this list covers the whole MahsaServer account rather than only what this server donated, which is what the Not in this server's ledger tile counts. Health and Last check come from MahsaServer's own checker, and Health stays blank while it sends no score. The whole table is empty whenever MahsaServer lists more configs than MAHSANET_MAX_CONFIG_SERIES (1000), which it does not at present: 631 were listed on 2026-12-19, so the rows are published. Above the cap the per-config series are dropped to bound cardinality and only the aggregate panels above still cover every config.",
       "datasource": {
         "type": "prometheus",
         "uid": "prometheus"
@@ -1288,7 +1288,7 @@
       "id": 15,
       "type": "bargauge",
       "title": "Configs by MahsaServer status (now)",
-      "description": "Configs grouped by MahsaServer's status field, shown as it is sent. The field is undocumented, and MahsaServer now sends it as an object holding last_run and its ISP report counts rather than a scalar, which the exporter cannot reduce to a label, so every config falls into other and this panel carries no information until the exporter reads the new shape.",
+      "description": "Configs grouped by MahsaServer's status field. A scalar value is shown as it is sent, and null reads as none. unreported means MahsaServer sent its checker-summary object in place of a per-config status: a last_run identical on every config in the list plus two ISP-report maps that have been empty on every one of them, none of which says anything about the config carrying it. That is the whole list at present, so this panel reading unreported for every config is MahsaServer no longer sending a per-config status, not a fault on this server. other is kept for a value this exporter could not reduce to a label at all, so a further change upstream appears as other rather than hiding inside unreported. The one live field in that object, when MahsaServer's checker last ran, is on the MahsaServer checker last run tile.",
       "datasource": {
         "type": "prometheus",
         "uid": "prometheus"
@@ -1470,6 +1470,130 @@
       ]
     },
     {
+      "id": 31,
+      "type": "stat",
+      "title": "MahsaServer checker last run",
+      "description": "How long ago MahsaServer's own config checker last ran, from the last_run it now sends inside each config's status object. One timestamp for the whole MahsaServer side: it is identical on every config in the list and says nothing about any single one of them, so it is MahsaServer's checker freshness and not this server's. Reads n/a when MahsaServer sends no parseable last_run. Distinct from Last MahsaServer check beside it, which is the newest per-config last_xray_run: the checker can have run minutes ago and still not have re-checked most of the list.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "gridPos": {
+        "h": 6,
+        "w": 6,
+        "x": 0,
+        "y": 35
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "s",
+          "color": {
+            "mode": "thresholds"
+          },
+          "mappings": [],
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green",
+                "value": null
+              }
+            ]
+          },
+          "noValue": "n/a",
+          "decimals": 0
+        },
+        "overrides": []
+      },
+      "options": {
+        "colorMode": "none",
+        "graphMode": "none",
+        "justifyMode": "auto",
+        "orientation": "auto",
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "textMode": "auto"
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "time() - (max(moav_mahsanet_checker_last_run_seconds) > 0)",
+          "refId": "A",
+          "instant": true
+        }
+      ]
+    },
+    {
+      "id": 32,
+      "type": "bargauge",
+      "title": "Configs by last Xray check (now)",
+      "description": "The configs MahsaServer lists, grouped by how long ago its checker last ran Xray against each one (last_xray_run). The buckets are disjoint and sum to the configs fetched: 1d, 7d and 30d are at most that old, older is more than 30 days, never has no usable timestamp. A large older bucket means MahsaServer has stopped re-checking most of the list rather than that the configs are gone. On 2026-12-19 nearly every config still carried a 2026-10-29 or 2026-10-30 timestamp with only a handful checked that day. Per-config timestamps are deliberately not published as their own series; the top-50 table carries them for the configs it lists.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "gridPos": {
+        "h": 6,
+        "w": 18,
+        "x": 6,
+        "y": 35
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "min": 0,
+          "color": {
+            "mode": "fixed",
+            "fixedColor": "semi-dark-blue"
+          },
+          "mappings": [],
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "semi-dark-blue",
+                "value": null
+              }
+            ]
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "displayMode": "basic",
+        "orientation": "horizontal",
+        "showUnfilled": true,
+        "valueMode": "color",
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        }
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "sum by (age) (moav_mahsanet_configs_by_check_age)",
+          "refId": "A",
+          "legendFormat": "{{age}}",
+          "instant": true
+        }
+      ]
+    },
+    {
       "id": 18,
       "type": "row",
       "title": "Donated users on this server: sing-box + Xray, filtered to the donations ledger",
@@ -1478,7 +1602,7 @@
         "h": 1,
         "w": 24,
         "x": 0,
-        "y": 35
+        "y": 41
       }
     },
     {
@@ -1494,7 +1618,7 @@
         "h": 4,
         "w": 4,
         "x": 0,
-        "y": 36
+        "y": 42
       },
       "fieldConfig": {
         "defaults": {
@@ -1555,7 +1679,7 @@
         "h": 4,
         "w": 4,
         "x": 4,
-        "y": 36
+        "y": 42
       },
       "fieldConfig": {
         "defaults": {
@@ -1616,7 +1740,7 @@
         "h": 4,
         "w": 4,
         "x": 8,
-        "y": 36
+        "y": 42
       },
       "fieldConfig": {
         "defaults": {
@@ -1678,7 +1802,7 @@
         "h": 4,
         "w": 4,
         "x": 12,
-        "y": 36
+        "y": 42
       },
       "fieldConfig": {
         "defaults": {
@@ -1739,7 +1863,7 @@
         "h": 4,
         "w": 4,
         "x": 16,
-        "y": 36
+        "y": 42
       },
       "fieldConfig": {
         "defaults": {
@@ -1800,7 +1924,7 @@
         "h": 4,
         "w": 4,
         "x": 20,
-        "y": 36
+        "y": 42
       },
       "fieldConfig": {
         "defaults": {
@@ -1862,7 +1986,7 @@
         "h": 9,
         "w": 12,
         "x": 0,
-        "y": 40
+        "y": 46
       },
       "fieldConfig": {
         "defaults": {
@@ -1966,7 +2090,7 @@
         "h": 9,
         "w": 12,
         "x": 12,
-        "y": 40
+        "y": 46
       },
       "fieldConfig": {
         "defaults": {
@@ -2069,7 +2193,7 @@
         "h": 8,
         "w": 12,
         "x": 0,
-        "y": 49
+        "y": 55
       },
       "fieldConfig": {
         "defaults": {
@@ -2170,7 +2294,7 @@
         "h": 8,
         "w": 12,
         "x": 12,
-        "y": 49
+        "y": 55
       },
       "fieldConfig": {
         "defaults": {
@@ -2258,7 +2382,7 @@
         "h": 10,
         "w": 14,
         "x": 0,
-        "y": 57
+        "y": 63
       },
       "fieldConfig": {
         "defaults": {
@@ -2503,7 +2627,7 @@
         "h": 10,
         "w": 10,
         "x": 14,
-        "y": 57
+        "y": 63
       },
       "options": {
         "mode": "markdown",

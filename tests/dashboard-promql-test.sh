@@ -448,6 +448,13 @@ S['moav_mahsanet_consumed{protocol="hysteria2"}'] = [50 + t for t in range(N)]
 # both ends of it. Here every poll is complete, so the gate changes no number --
 # which is the point: it must not cost anything on a healthy fetch.
 const("moav_mahsanet_configs_reported", 571); const("moav_mahsanet_configs_fetched", 571)
+# MahsaServer's checker stamps every config with the same last_run; here it ran
+# five minutes before the end of the range.
+const("moav_mahsanet_checker_last_run_seconds", 6900)
+# And it has not re-checked most of the list: 625 of 631 configs were last run
+# against Xray in October, 6 on the current day. Disjoint buckets, so they sum.
+for age, n in (("1d", 6), ("7d", 0), ("30d", 0), ("older", 625), ("never", 0)):
+    const('moav_mahsanet_configs_by_check_age{age="%s"}' % age, n)
 const('moav_mahsanet_health_percent_sum{protocol="reality"}', 170); const('moav_mahsanet_health_reported_configs{protocol="reality"}', 2)
 const('moav_mahsanet_health_percent_sum{protocol="hysteria2"}', 90); const('moav_mahsanet_health_reported_configs{protocol="hysteria2"}', 1)
 
@@ -491,6 +498,10 @@ case(expr("Served (selected range)"), [("{}", 11 * 10 + 12 * 5)])
 case(bars(expr("Times served, by protocol")), [('{protocol="reality"}', 5 * 20), ('{protocol="hysteria2"}', 6 * 10)])
 case(expr("Mean health (now)"), [("{}", 260 / 3.0)])
 case(expr("Mean health, by protocol"), [('{protocol="reality"}', 85), ('{protocol="hysteria2"}', 90)])
+case(expr("MahsaServer checker last run"), [("{}", 300)])
+case(expr("Configs by last Xray check (now)"),
+     [('{age="1d"}', 6), ('{age="7d"}', 0), ('{age="30d"}', 0),
+      ('{age="older"}', 625), ('{age="never"}', 0)])
 
 # The exporter is down or the box never donated: no donated-user series at all.
 # Every panel in the donated half must read empty, never the whole server's traffic.
@@ -526,6 +537,14 @@ SP['moav_mahsanet_consumed{protocol="reality"}'] = [
     1000 + 2 * t - (9000 if 80 <= t <= 84 else 0) for t in range(N)]
 out += group(SP)
 case(expr("Served (selected range)"), [("{}", 10 * 10)])
+
+# MahsaServer sent no parseable status.last_run, so the exporter publishes 0 --
+# the same convention as its other timestamp gauges. The tile subtracts the
+# timestamp from now, so an unguarded 0 would read as the whole Unix epoch
+# elapsed ("56 years ago") and look like a real, very stale answer. The `> 0`
+# guard has to drop the sample so the tile falls back to n/a instead.
+out += group({"moav_mahsanet_checker_last_run_seconds": [0] * N})
+case(expr("MahsaServer checker last run"), [])
 open(sys.argv[2], "w").write("\n".join(out) + "\n")
 PY
 
@@ -535,6 +554,8 @@ if [ "$rc" -eq 0 ]; then
     ok "MahsaNet: per-user and per-protocol bars add up to the tiles; ten named, the rest in Other"
     ok "MahsaNet: a deleted config does not inflate times served (num_consumed is a gauge)"
     ok "MahsaNet: a short page from MahsaServer does not inflate times served when it rebounds"
+    ok "MahsaNet: the checker tile reads its age in seconds, and n/a rather than 56 years on a 0 timestamp"
+    ok "MahsaNet: the last-Xray-check buckets are disjoint and account for every config"
     ok "MahsaNet: without the ledger series the donated half is empty, not the whole server"
     ok "MahsaNet: a .env replaced under a running exporter reads 'Restart exporter', not 'Not configured'"
 else

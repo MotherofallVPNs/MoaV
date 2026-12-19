@@ -199,6 +199,8 @@ jobs:
           /tmp/admin-venv/bin/python tests/admin-dashboard-render-test.py
       - name: MahsaNet donate protocols validation
         run: python3 tests/mahsanet-protocols-test.py
+      - name: MahsaNet exporter (API shapes, secrets, compose wiring)
+        run: bash tests/mahsanet-exporter-test.sh
       - name: refactor verification (static)
         run: bash tests/refactor-verify.sh
       - name: protocol-roster drift gate
