@@ -209,6 +209,10 @@ jobs:
         run: python3 scripts/gen-charts.py --check
       - name: star-history API version + timestamp guard
         run: bash tests/star-history-test.sh
+      - name: clone-history renderer (offline)
+        run: python3 scripts/gen-clone-history.py --check
+      - name: clone-history accumulation + unique-dedup guard
+        run: bash tests/clone-history-test.sh
       - name: funding block drift gate (README from FUNDING.yml)
         run: bash scripts/render-funding.sh --check
       - name: FUNDING.yml address values stay quoted
