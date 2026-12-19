@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+- **`moav update` says what to do next once, instead of seven lines that name `moav apply` four times.** When an update left something to apply, the summary printed a warning, the one-command answer, the `--apply` hint, then a numbered by-hand list, a note about `moav build`, and the one-command answer again. Operators read the numbered list as the required procedure and `moav apply` as a footnote. The default is now the warning and `moav apply`, plus the `--apply` hint; under `MOAV_NONINTERACTIVE=1` (how a script or MoaV Deploy calls it) it is a single line. The by-hand steps have not gone: `MOAV_UPDATE_SHOW_STEPS=1 moav update` prints them, with the changed config templates and the two gotchas they exist for (`moav build` does not recreate containers; a template change needs a re-bootstrap). `moav update --apply` now prints one line and lets `moav apply` report its own numbered progress.
+- **`moav update --help` states the rule plainly.** An update only pulls code and **never** rebuilds or restarts anything on its own: that happens only with `--apply`, or when the operator runs `moav apply` afterwards. Running services keep their current images until then. `MOAV_UPDATE_SHOW_STEPS` is documented under a new Environment section.
+
 ## [2.6.0-rc.2] - 2026-12-19
 
 Second Lantern pre-release. It carries everything in 2.6.0-rc.1 and adds the Xray log scrub (the last stream that still wrote a user's destinations to disk), lifetime exporter counters that survive a restart, a sing-box log fix that had per-user panels running behind on a quiet server, a non-root sing-box entrypoint for DappNode, and the component bumps from the 2026-12-19 dependency audit. No breaking config changes; keys, users, and certificates are untouched. `moav update`, then `moav apply`.
