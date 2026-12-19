@@ -5,7 +5,7 @@
 # Build: docker build -f dockerfiles/Dockerfile.grafana -t moav-grafana:local .
 # =============================================================================
 
-FROM alpine:3.24
+FROM alpine:3.25
 
 ARG GRAFANA_VERSION=13.3.2
 # Set by BuildKit to the build platform; no default, or an arm64 host would get amd64.

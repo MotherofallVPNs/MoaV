@@ -25,7 +25,7 @@ RUN --mount=type=cache,target=/go/pkg/mod \
     cd dnstt-server && \
     go build -o /dnstt-server -trimpath -ldflags "-s -w" .
 
-FROM alpine:3.24
+FROM alpine:3.25
 
 RUN apk add --no-cache ca-certificates tzdata
 

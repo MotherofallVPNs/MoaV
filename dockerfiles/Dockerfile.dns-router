@@ -30,7 +30,7 @@ RUN --mount=type=cache,target=/go/pkg/mod \
     GOMAXPROCS=1 \
     go build -p=1 -o /dns-router -trimpath -ldflags "-s -w" .
 
-FROM alpine:3.24
+FROM alpine:3.25
 
 RUN apk add --no-cache ca-certificates tzdata bash
 
