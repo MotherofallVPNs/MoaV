@@ -307,7 +307,7 @@ cmd_apply() {
 
     local profiles="" templates="" setup_jobs="" recreate="" base=""
     if $full; then
-        profiles=$(filter_disabled_profiles "$(get_default_profiles)")
+        profiles=$(add_enabled_optin_profiles "$(filter_disabled_profiles "$(get_default_profiles)")")
         if [[ -z "$profiles" ]]; then
             error "DEFAULT_PROFILES in .env is empty (or every profile in it is disabled)."
             echo "  Choose the services once with 'moav profiles' or 'moav start', then re-run."

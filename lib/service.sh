@@ -707,6 +707,24 @@ filter_disabled_profiles() {
     echo "${kept[*]}"
 }
 
+# Add opt-in profiles (ENABLE_* defaults to false) that .env enables but $1
+# lacks. DEFAULT_PROFILES is saved when services are chosen, so a later
+# ENABLE_LANTERN=true never reaches it: apply would regenerate bundles that
+# carry lantern.json with no container listening.
+add_enabled_optin_profiles() {
+    local profiles="$1" env_file="${2:-$SCRIPT_DIR/.env}"
+    local p added=()
+    for p in gooserelay lantern; do
+        [[ " $profiles " == *" $p "* ]] && continue
+        [[ "$(profile_enabled "$p" "$env_file")" == "true" ]] && added+=("$p")
+    done
+    if [[ ${#added[@]} -gt 0 ]]; then
+        info "Adding opt-in profiles enabled in .env: ${added[*]}" >&2
+        profiles="${profiles:+$profiles }${added[*]}"
+    fi
+    echo "$profiles"
+}
+
 # Compose services that must not start even though their profile does: the
 # dnstunnel profile bundles dnstt + masterdns + slipstream behind one gate.
 disabled_compose_services() {
