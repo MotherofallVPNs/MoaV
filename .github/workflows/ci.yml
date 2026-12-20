@@ -201,6 +201,10 @@ jobs:
         run: python3 tests/mahsanet-protocols-test.py
       - name: MahsaNet exporter (API shapes, secrets, compose wiring)
         run: bash tests/mahsanet-exporter-test.sh
+      - name: sing-box per-user traffic (log user joined to Clash bytes)
+        run: bash tests/singbox-user-traffic-test.sh
+      - name: exporter lifetime counters survive restarts
+        run: bash tests/exporter-lifetime-test.sh
       - name: refactor verification (static)
         run: bash tests/refactor-verify.sh
       - name: protocol-roster drift gate

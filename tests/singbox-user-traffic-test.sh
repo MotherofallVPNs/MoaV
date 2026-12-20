@@ -32,7 +32,13 @@ bad() { printf '  FAIL  %s\n' "$1"; fail=$((fail+1)); }
 
 echo "sing-box per-user traffic (log user joined to Clash bytes on the source address)"
 
-out=$(SINGBOX_POLL_INTERVAL=1 CLASH_API="http://127.0.0.1:1" python3 - "$ROOT/exporters" <<'PY' 2>&1
+# The exporter persists lifetime state at import; outside the container the
+# default /var/lib/moav-exporter-state is not writable, and the warning it
+# prints would be flagged as unexpected test output.
+STATE_DIR="$(mktemp -d)"
+trap 'rm -rf "$STATE_DIR"' EXIT
+
+out=$(SINGBOX_POLL_INTERVAL=1 CLASH_API="http://127.0.0.1:1" EXPORTER_STATE_DIR="$STATE_DIR" python3 - "$ROOT/exporters" <<'PY' 2>&1
 import importlib.util, json, os, sys, threading, time, urllib.request
 from http.server import BaseHTTPRequestHandler, HTTPServer
 
