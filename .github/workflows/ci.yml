@@ -112,6 +112,8 @@ jobs:
         run: bash tests/exporter-socket-test.sh
       - name: sing-box per-user metrics + MahsaNet ads_url
         run: bash tests/singbox-user-metrics-test.sh
+      - name: exporter lifetime counters survive restarts (sing-box/Xray)
+        run: bash tests/exporter-lifetime-test.sh
       - name: CLI surface consistency (help/links/table/pins)
         run: bash tests/cli-surface-test.sh
       - name: DNS-tunnel bundle completeness
