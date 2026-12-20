@@ -70,9 +70,12 @@ jobs:
             echo "no history on the chart branch yet"
           fi
 
+      # GITHUB_TOKEN on purpose, not STAR_TOKEN: the count read here is public,
+      # and a fine-grained PAT in GH_TOKEN 403s on it, which silently staled the
+      # chart while the run stayed green.
       - name: Render the star chart
         env:
-          GH_TOKEN: ${{ secrets.STAR_TOKEN || secrets.GITHUB_TOKEN }}
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           STAR_DATA: .chart/star-history.json
           STAR_OUT: .chart/star-history.svg
         run: python3 scripts/gen-star-history.py
