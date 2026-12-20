@@ -236,8 +236,19 @@ star_dashboards() {
     AUTH_B64=$(printf 'admin:%s' "$ADMIN_PASS" | base64 2>/dev/null || echo "")
     AUTH_HEADER="Authorization: Basic ${AUTH_B64}"
 
-    # Star all MoaV dashboards
-    for uid in moav-system moav-containers moav-singbox moav-xray moav-wireguard moav-amneziawg moav-snowflake moav-conduit moav-telemt; do
+    # Star every provisioned dashboard. UIDs are read from the dashboard JSON
+    # files themselves, so a newly added dashboard is starred without touching
+    # this script. The image has no jq; the top-level "uid" is the only one at
+    # 2-space indent (datasource uids sit deeper). tests/dashboard-star-test.sh
+    # pins that assumption against every provisioned dashboard.
+    DASH_DIR="/var/lib/grafana/dashboards"
+    for f in "$DASH_DIR"/*.json; do
+        [ -e "$f" ] || continue
+        uid=$(sed -n 's/^  "uid"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' "$f" | head -n 1)
+        if [ -z "$uid" ]; then
+            echo "[grafana] WARNING: no top-level uid found in ${f}; dashboard not starred"
+            continue
+        fi
         wget -q -O /dev/null $WGET_OPTS \
             --header="$AUTH_HEADER" \
             --header="Content-Type: application/json" \
