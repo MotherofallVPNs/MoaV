@@ -214,8 +214,12 @@ def render(repo, rows, total, entry, first_day, metric):
     ymax = max(10, ((ymax // 10) + 1) * 10)
 
     span = max(len(rows) - 1, 1)
+    # A short stretch on the left is reserved for the cumulative line's run-up,
+    # so the chart can show that recording STARTED somewhere rather than the
+    # line materializing mid-air at the frame edge.
+    lead = 26.0
     def x(i):
-        return L + (W - L - R) * (i / span)
+        return L + lead + (W - L - R - lead) * (i / span)
 
     def y(v):
         return H - B - (H - T - B) * (v / ymax)
@@ -234,7 +238,7 @@ def render(repo, rows, total, entry, first_day, metric):
 
     # Bars: daily count. Width derived from the slot so a 90-day chart and
     # a 14-day one both look deliberate.
-    slot = (W - L - R) / max(len(rows), 1)
+    slot = (W - L - R - lead) / max(len(rows), 1)
     bw = max(1.5, min(slot * 0.72, 14.0))
     for i, (_, count, _) in enumerate(rows):
         bx = x(i) - bw / 2
@@ -263,8 +267,19 @@ def render(repo, rows, total, entry, first_day, metric):
         gy = H - B - (H - T - B) * (i / 4)
         out.append(text(W - R + 4, gy + 4, f"{int(ymax2 * i / 4):,}", 9,
                         GREEN, "start"))
-    pts = " ".join(f"{'M' if i == 0 else 'L'}{x(i):.1f},{y2(v):.1f}"
-                   for i, v in enumerate(cum))
+    # Where the record begins, say so: a faded dotted run-up at the starting
+    # value (zero on a fresh history; the trimmed days' sum once the plot
+    # window slides) ending in an open dot on the first recorded day. The
+    # solid line then rises from that dot, so "we started counting here" is
+    # visible instead of the line seeming to claim the past was flat.
+    y0 = y2(baseline)
+    out.append(f'<line x1="{L:.1f}" y1="{y0:.1f}" x2="{x(0) - 3:.1f}" '
+               f'y2="{y0:.1f}" stroke="{GREEN}" stroke-width="2" '
+               f'stroke-opacity="0.4" stroke-dasharray="2.5 3.5"/>')
+    out.append(f'<circle cx="{x(0):.1f}" cy="{y0:.1f}" r="3" fill="none" '
+               f'stroke="{GREEN}" stroke-width="1.5"/>')
+    pts = " ".join([f"M{x(0):.1f},{y0:.1f}"] +
+                   [f"L{x(i):.1f},{y2(v):.1f}" for i, v in enumerate(cum)])
     out.append(f'<path d="{pts}" fill="none" stroke="{GREEN}" stroke-width="2" '
                f'stroke-linejoin="round" stroke-linecap="round"/>')
 
@@ -303,6 +318,9 @@ def check(metric):
         raise SystemExit("gen-clone-history --check: recent counter missing")
     if ">total<" not in svg:
         raise SystemExit("gen-clone-history --check: cumulative-line legend missing")
+    if "stroke-dasharray" not in svg or "<circle" not in svg:
+        raise SystemExit("gen-clone-history --check: dotted recording-start "
+                         "run-up missing")
     print(f"gen-clone-history --check: {metric['noun']} renderer ok")
 
 
