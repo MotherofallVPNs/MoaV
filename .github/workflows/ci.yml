@@ -118,6 +118,8 @@ jobs:
         run: bash tests/dns-tunnel-bundle-test.sh
       - name: DNS-tunnel startup gating (dnstt / MasterDNS / XDNS)
         run: bash tests/dns-tunnel-startup-test.sh
+      - name: apply starts enabled opt-in profiles (lantern / gooserelay)
+        run: bash tests/apply-optin-profiles-test.sh
       - name: e2e domainless pass saves the enabled profile set (not `all`)
         run: bash tests/e2e-enabled-profiles-test.sh
       - name: e2e toggle-flip harness (every protocol flag covered, a leftover fails)
