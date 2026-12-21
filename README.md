@@ -8,7 +8,7 @@
 
 [![Website](https://img.shields.io/badge/website-moav.sh-06b6d4.svg)](https://moav.sh) [![Docs](https://img.shields.io/badge/docs-moav.sh%2Fdocs-2563eb.svg)](https://moav.sh/docs/) [![Release](https://img.shields.io/github/v/release/MotherofallVPNs/MoaV?label=release&color=16a34a&logo=github&logoColor=white)](https://github.com/MotherofallVPNs/MoaV/releases/latest) [![Pre-release](https://img.shields.io/github/v/release/MotherofallVPNs/MoaV?include_prereleases&label=pre-release&color=f59e0b&logo=github&logoColor=white)](https://github.com/MotherofallVPNs/MoaV/releases)
 
-[![Protocols](https://img.shields.io/badge/protocols-16%2B-ef4444.svg)](#protocols) [![moav-client](https://img.shields.io/badge/client-moav--client-06b6d4.svg?logo=github&logoColor=white)](https://github.com/MotherofallVPNs/moav-client) [![MoaV Deploy](https://img.shields.io/badge/app-MoaV--Deploy-7c3aed.svg?logo=github&logoColor=white)](https://github.com/MotherofallVPNs/moav-deploy-app) [![AI agents](https://img.shields.io/badge/AI_agents-AGENTS.md-8b5cf6.svg)](AGENTS.md) [![Telegram](https://img.shields.io/badge/Telegram-motherofallvpns-2CA5E0.svg?logo=telegram)](https://t.me/motherofallvpns) [![X](https://img.shields.io/badge/X-@motherofallvpns-000000.svg?logo=x)](https://x.com/motherofallvpns)
+[![Protocols](https://img.shields.io/badge/protocols-16%2B-ef4444.svg)](#protocols) [![moav-client](https://img.shields.io/badge/client-moav--client-06b6d4.svg?logo=github&logoColor=white)](https://github.com/MotherofallVPNs/moav-client) [![MoaV Deploy](https://img.shields.io/badge/app-MoaV--Deploy-7c3aed.svg?logo=github&logoColor=white)](https://github.com/MotherofallVPNs/moav-deploy-app) [![DappNode](https://img.shields.io/badge/DappNode-moav.public.dappnode.eth-0a84ff.svg)](https://github.com/MotherofallVPNs/moav-dappnode) [![AI agents](https://img.shields.io/badge/AI_agents-AGENTS.md-8b5cf6.svg)](AGENTS.md) [![Telegram](https://img.shields.io/badge/Telegram-motherofallvpns-2CA5E0.svg?logo=telegram)](https://t.me/motherofallvpns) [![X](https://img.shields.io/badge/X-@motherofallvpns-000000.svg?logo=x)](https://x.com/motherofallvpns)
 
 [![License: MIT](https://img.shields.io/badge/license-MIT-22c55e.svg)](LICENSE) [![Stars](https://img.shields.io/github/stars/MotherofallVPNs/MoaV?style=social)](https://github.com/MotherofallVPNs/MoaV/stargazers) [![Forks](https://img.shields.io/github/forks/MotherofallVPNs/MoaV?style=social)](https://github.com/MotherofallVPNs/MoaV/network/members) [![Last commit](https://img.shields.io/github/last-commit/MotherofallVPNs/MoaV/dev?label=last%20commit&color=64748b)](https://github.com/MotherofallVPNs/MoaV/commits/dev)
 
@@ -149,6 +149,8 @@ nano .env  # Set DOMAIN, ACME_EMAIL, ADMIN_PASSWORD
 <img src="docs/assets/moav.sh.png" alt="MoaV Interactive Menu" width="350">
 
 Then use `moav` from anywhere. See the [Setup Guide](https://moav.sh/docs/SETUP) for complete instructions, the [CLI Reference](https://moav.sh/docs/CLI) for every command, or [Using MoaV](#using-moav) below for the day-to-day essentials.
+
+**Run it on a DappNode** (no VPS): if you run a [DappNode](https://dappnode.com), MoaV is a one-click package on the public DAppStore. Open the **DAppStore → Public** tab and search **moav**, or install `moav.public.dappnode.eth` by name; two bandwidth-donation relays, `moav-snowflake` and `moav-conduit`, are packaged the same way. Setup, ports and the signing-key notice are in the [moav-dappnode](https://github.com/MotherofallVPNs/moav-dappnode) repo.
 
 ## Architecture
 
