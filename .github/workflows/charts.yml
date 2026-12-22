@@ -57,6 +57,10 @@ jobs:
           if git fetch -q origin chart 2>/dev/null; then
             git show origin/chart:star-history.json > .chart/star-history.json 2>/dev/null || true
             git show origin/chart:star-history.svg  > .chart/previous.svg      2>/dev/null || true
+            # Traffic is a 14-day window, so these files are the ONLY record
+            # of anything older. Losing one truncates its chart to a fortnight.
+            git show origin/chart:clone-history.json > .chart/clone-history.json 2>/dev/null || true
+            git show origin/chart:view-history.json  > .chart/view-history.json  2>/dev/null || true
           fi
           # The JSON is the state: it is what makes this a history rather than a
           # single data point, and /stargazers cannot rebuild it from CI.
@@ -66,12 +70,40 @@ jobs:
             echo "no history on the chart branch yet"
           fi
 
+      # GITHUB_TOKEN on purpose, not STAR_TOKEN: the count read here is public,
+      # and a fine-grained PAT in GH_TOKEN 403s on it, which silently staled the
+      # chart while the run stayed green.
       - name: Render the star chart
         env:
-          GH_TOKEN: ${{ secrets.STAR_TOKEN || secrets.GITHUB_TOKEN }}
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           STAR_DATA: .chart/star-history.json
           STAR_OUT: .chart/star-history.svg
         run: python3 scripts/gen-star-history.py
+
+      # Traffic, unlike stars, is not public: the endpoint wants push access.
+      # A fine-grained PAT with Administration:read satisfies it -- the exact
+      # opposite of /stargazers, where no fine-grained permission works. The
+      # default GITHUB_TOKEN never does: `administration` is not a permission a
+      # workflow can grant it, so it 403s whatever the permissions block says.
+      # Without CLONE_TOKEN the step re-renders from the accumulated JSON and
+      # exits 0, so a missing secret means a stale chart, not a red workflow.
+      - name: Render the clone-traffic chart
+        env:
+          CLONE_TOKEN: ${{ secrets.CLONE_TOKEN || secrets.STAR_TOKEN }}
+          CLONE_REPOS: MotherofallVPNs/MoaV,MotherofallVPNs/moav-client
+          CLONE_DATA: .chart/clone-history.json
+          CLONE_OUT: .chart/clone-history.svg
+        run: python3 scripts/gen-clone-history.py
+
+      # Same endpoint family, same token, same 14-day window: views instead of
+      # clones. Separate JSON so the clone history's shape never changes.
+      - name: Render the view-traffic chart
+        env:
+          CLONE_TOKEN: ${{ secrets.CLONE_TOKEN || secrets.STAR_TOKEN }}
+          CLONE_REPOS: MotherofallVPNs/MoaV,MotherofallVPNs/moav-client
+          VIEW_DATA: .chart/view-history.json
+          VIEW_OUT: .chart/view-history.svg
+        run: python3 scripts/gen-clone-history.py --metric views
 
       # No state and no credential: git tags and a file count. Regenerated from
       # scratch every run, so these two can never go stale.
@@ -92,6 +124,20 @@ jobs:
               echo "changed: $name"; changed=1
             fi
           done
+          # The traffic histories are checked too, not just the charts they
+          # render. Their days leave GitHub's 14-day window for good, so a run
+          # that gained a day without moving a pixel must still publish or that
+          # day is lost.
+          # Days only: `updated` moves every run and must not force a publish.
+          days="import json,sys; f=lambda p:{r:(e or {}).get('days',{}) for r,e in json.load(open(p)).items()}; sys.exit(0 if f(sys.argv[1])==f(sys.argv[2]) else 1)"
+          for hist in clone-history.json view-history.json; do
+            if [ -f ".chart/$hist" ]; then
+              if ! git show "origin/chart:$hist" > "/tmp/prev-$hist" 2>/dev/null \
+                 || ! python3 -c "$days" "/tmp/prev-$hist" ".chart/$hist" 2>/dev/null; then
+                echo "changed: $hist"; changed=1
+              fi
+            fi
+          done
           if [ "$changed" = "0" ]; then
             echo "no chart changed — nothing to publish"
             exit 0
@@ -101,6 +147,9 @@ jobs:
           # branch's own git history is disposable and it stays small forever.
           pub=$(mktemp -d)
           cp .chart/*.svg .chart/star-history.json "$pub/"
+          # Optional: absent until the first run that could read traffic.
+          cp .chart/clone-history.json "$pub/" 2>/dev/null || true
+          cp .chart/view-history.json  "$pub/" 2>/dev/null || true
           cp .github/chart-branch-README.md "$pub/README.md"
 
           cd "$pub"
