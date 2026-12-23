@@ -125,6 +125,7 @@ show_usage() {
     echo "  stop [SERVICE...] [-r] Stop services (-r removes containers)"
     echo "  restart [SERVICE...]  Restart services"
     echo "  status [--json]       Show service status"
+    echo "  mgmt-url [rotate]     Show (or rotate) the secret-path dashboard URL"
     echo "  logs [SERVICE...] [-n] View logs (follow mode, -n for snapshot)"
     echo "  profiles              Change default services for 'moav start'"
     echo "  build [SVC|PROFILE] [--no-cache]  Build services or profile"

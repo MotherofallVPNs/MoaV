@@ -91,6 +91,43 @@ print_tls_selfsigned_note() {
     echo -e "        expected; click Advanced → Proceed. Set a DOMAIN for a trusted Let's Encrypt cert."
 }
 
+print_mgmt_tunnel_note() {
+    # Tell the operator HOW to reach the dashboards, per MGMT_MODE. The standalone
+    # admin/Grafana ports never answer on the public IP except in `public` mode.
+    local mode admin_port grafana_port server admin_url grafana_url
+    mode=$(resolve_mgmt_mode .env)
+    case "$mode" in
+        secret-path)
+            admin_url=$(get_mgmt_admin_url .env)
+            grafana_url=$(get_mgmt_grafana_url .env)
+            [[ -n "$admin_url" ]] || return 0
+            echo -e "  ${YELLOW}★ SAVE THIS URL${NC} — your management access (secret-path mode):"
+            echo -e "        admin:   ${CYAN}${admin_url}${NC}"
+            [[ -n "$grafana_url" ]] && echo -e "        grafana: ${CYAN}${grafana_url}${NC}"
+            echo -e "        ${DIM}The URL carries a per-install secret path; treat it like a password.${NC}"
+            echo -e "        ${DIM}Every other path serves the decoy site. Reprint it with 'moav status'${NC}"
+            echo -e "        ${DIM}or 'moav mgmt-url'; rotate it with 'moav mgmt-url rotate'.${NC}"
+            ;;
+        loopback)
+            admin_port=$(get_env_val "PORT_ADMIN" .env "9443")
+            grafana_port=$(get_env_val "PORT_GRAFANA" .env "9444")
+            server=$(get_env_val "DOMAIN" .env "")
+            [[ -z "$server" ]] && server=$(get_env_val "SERVER_IP" .env "your-server")
+            [[ -z "$server" ]] && server="your-server"
+            echo -e "  ${YELLOW}Note:${NC} the admin/Grafana ports are bound to loopback (MGMT_MODE=loopback), so"
+            echo -e "        they do NOT answer on your public IP. Reach them with an SSH port-forward:"
+            echo -e "        ${CYAN}ssh -L ${admin_port}:127.0.0.1:${admin_port} -L ${grafana_port}:127.0.0.1:${grafana_port} root@${server}${NC}"
+            echo -e "        then browse ${CYAN}https://127.0.0.1:${admin_port}${NC} / ${CYAN}https://127.0.0.1:${grafana_port}${NC} locally."
+            echo -e "        (Set MGMT_MODE=secret-path for a saved public URL behind the web front.)"
+            ;;
+        public)
+            echo -e "  ${YELLOW}Note:${NC} the admin/Grafana ports are published on the PUBLIC IP (MGMT_MODE=public)."
+            echo -e "        This is the legacy posture. Set ADMIN_IP_WHITELIST, or switch to"
+            echo -e "        MGMT_MODE=secret-path (web front) / loopback (SSH tunnel)."
+            ;;
+    esac
+}
+
 print_header() {
     # Only clear when stdout is a TTY (avoids "TERM not set" abort under setsid).
     if [[ -t 1 ]]; then
@@ -250,6 +287,11 @@ get_admin_url() {
     local domain=$(get_env_val "DOMAIN" .env "")
     local server_ip=$(get_env_val "SERVER_IP" .env "")
     local admin_host="${domain:-${server_ip:-localhost}}"
+    # NB: this is the panel's canonical address (the --json contract consumed by
+    # moav-deploy-app). By default the port is bound to loopback (MGMT_BIND), so
+    # it is reachable only via an SSH port-forward -- print_mgmt_tunnel_note
+    # tells the operator how. Do not fold the bind into this URL; it would break
+    # the JSON contract.
     echo "https://${admin_host}:${admin_port}"
 }
 
@@ -260,6 +302,8 @@ get_grafana_url() {
     local domain=$(get_env_val "DOMAIN" .env "")
     local server_ip=$(get_env_val "SERVER_IP" .env "")
     local grafana_host="${domain:-${server_ip:-localhost}}"
+    # Canonical address (see get_admin_url): loopback-bound by default, reached
+    # via SSH tunnel; print_mgmt_tunnel_note explains. Don't fold MGMT_BIND here.
     echo "https://${grafana_host}:${grafana_port}"
 }
 
@@ -268,6 +312,105 @@ get_grafana_cdn_url() {
     local domain=$(get_env_val "DOMAIN" .env "")
     if [[ -n "$grafana_subdomain" ]] && [[ -n "$domain" ]]; then
         echo "https://${grafana_subdomain}.${domain}:2083"
+    fi
+}
+
+# -----------------------------------------------------------------------------
+# Management-plane access model (MGMT_MODE). The dashboards are reached one of
+# three ways; secret-path is the default. See .env.example "MGMT_MODE".
+# -----------------------------------------------------------------------------
+
+# Resolve the effective mode. MGMT_MODE wins; otherwise derive from a legacy
+# MGMT_BIND so existing installs keep their behaviour (an explicit loopback bind
+# => loopback, an explicit 0.0.0.0 => public), and a fresh install => secret-path.
+resolve_mgmt_mode() {
+    local env_file="${1:-.env}"
+    local mode bind
+    mode=$(get_env_val "MGMT_MODE" "$env_file" "")
+    case "$mode" in
+        secret-path|loopback|public) echo "$mode"; return 0 ;;
+    esac
+    bind=$(get_env_val "MGMT_BIND" "$env_file" "")
+    case "$bind" in
+        0.0.0.0|::) echo "public" ;;
+        "")         echo "secret-path" ;;
+        *)          echo "loopback" ;;
+    esac
+}
+
+# Host part of the public management URL (domain, else server IP).
+get_mgmt_host() {
+    local env_file="${1:-.env}" domain server_ip
+    domain=$(get_env_val "DOMAIN" "$env_file" "")
+    server_ip=$(get_env_val "SERVER_IP" "$env_file" "")
+    echo "${domain:-${server_ip:-localhost}}"
+}
+
+# The public admin URL under the secret path (empty unless secret-path + slug).
+get_mgmt_admin_url() {
+    local env_file="${1:-.env}" slug port host
+    [[ "$(resolve_mgmt_mode "$env_file")" == "secret-path" ]] || return 0
+    slug=$(get_env_val "MGMT_SLUG" "$env_file" "")
+    [[ -n "$slug" ]] || return 0
+    port=$(get_env_val "MGMT_FRONT_PORT" "$env_file" "2053")
+    host=$(get_mgmt_host "$env_file")
+    echo "https://${host}:${port}/${slug}/admin/"
+}
+
+# The public Grafana URL under the secret path (empty unless secret-path + slug).
+get_mgmt_grafana_url() {
+    local env_file="${1:-.env}" slug port host
+    [[ "$(resolve_mgmt_mode "$env_file")" == "secret-path" ]] || return 0
+    slug=$(get_env_val "MGMT_SLUG" "$env_file" "")
+    [[ -n "$slug" ]] || return 0
+    port=$(get_env_val "MGMT_FRONT_PORT" "$env_file" "2053")
+    host=$(get_mgmt_host "$env_file")
+    echo "https://${host}:${port}/${slug}/grafana/"
+}
+
+# Generate a long (28-char) URL-safe lowercase-alnum secret path segment from
+# /dev/urandom. `head -c` reads a FINITE chunk first, then tr filters it, so tr
+# never gets SIGPIPE — safe under `set -o pipefail`. Loop if a chunk filters
+# short (rare). Bash does the final truncation (no second pipe to SIGPIPE).
+mgmt_generate_slug() {
+    local s="" chunk
+    while [[ ${#s} -lt 28 ]]; do
+        chunk=$(head -c 400 /dev/urandom 2>/dev/null | LC_ALL=C tr -dc 'a-z0-9' || true)
+        s="${s}${chunk}"
+        [[ -n "$chunk" ]] || break   # no urandom? avoid a spin
+    done
+    printf '%s' "${s:0:28}"
+}
+
+# Reconcile the .env so MGMT_MODE, the derived MGMT_BIND, and (secret-path) a
+# MGMT_SLUG are all consistent. Idempotent; safe to re-run on every apply.
+# Prints a one-line notice when it generates a slug (so bootstrap can surface it).
+apply_mgmt_mode() {
+    local env_file="${1:-.env}"
+    [[ -f "$env_file" ]] || return 0
+    local mode bind slug cur
+    mode=$(resolve_mgmt_mode "$env_file")
+    # Persist the resolved values, but ONLY when they actually change: a no-op
+    # must not rewrite .env (update_env_var's sed -i.bak would otherwise churn
+    # the file and clobber any sibling .env.bak on every apply).
+    cur=$(get_env_val "MGMT_MODE" "$env_file" "")
+    [[ "$cur" == "$mode" ]] || update_env_var "$env_file" "MGMT_MODE" "$mode"
+    # Derive the low-level bind from the mode.
+    case "$mode" in
+        public) bind="0.0.0.0" ;;
+        *)      bind="127.0.0.1" ;;
+    esac
+    cur=$(get_env_val "MGMT_BIND" "$env_file" "")
+    [[ "$cur" == "$bind" ]] || update_env_var "$env_file" "MGMT_BIND" "$bind"
+    # secret-path needs a slug; generate once and persist.
+    if [[ "$mode" == "secret-path" ]]; then
+        slug=$(get_env_val "MGMT_SLUG" "$env_file" "")
+        slug=$(printf '%s' "$slug" | tr -cd 'A-Za-z0-9_-')
+        if [[ -z "$slug" ]]; then
+            slug=$(mgmt_generate_slug)
+            update_env_var "$env_file" "MGMT_SLUG" "$slug"
+            echo "generated"
+        fi
     fi
 }
 

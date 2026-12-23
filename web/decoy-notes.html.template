@@ -1,0 +1,50 @@
+<!DOCTYPE html>
+<!-- %%RANDOM_COMMENT%% -->
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>%%TITLE%%</title>
+    <style>
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body {
+            font-family: Georgia, 'Times New Roman', serif;
+            background: %%BG_COLOR%%;
+            color: #e6e6e8;
+            line-height: 1.7;
+            padding: 48px 20px;
+        }
+        .wrap { max-width: 640px; margin: 0 auto; }
+        header { border-bottom: 1px solid rgba(255,255,255,.12); padding-bottom: 18px; margin-bottom: 28px; }
+        h1 { font-size: 1.7rem; font-weight: normal; color: %%ACCENT_COLOR%%; }
+        .sub { font-size: .9rem; color: #9a9aa2; margin-top: 6px; }
+        article { margin-bottom: 26px; }
+        article h2 { font-size: 1.15rem; color: #d8d8dc; margin-bottom: 6px; font-weight: normal; }
+        article p { color: #b4b4bc; font-size: 1rem; }
+        a { color: %%ACCENT_COLOR%%; text-decoration: none; }
+        a:hover { text-decoration: underline; }
+        footer { margin-top: 40px; padding-top: 18px; border-top: 1px solid rgba(255,255,255,.12); font-size: .85rem; color: #7c7c84; }
+    </style>
+</head>
+<body>
+    <div class="wrap">
+        <header>
+            <h1>%%HEADING%%</h1>
+            <div class="sub">%%FOOTER%%</div>
+        </header>
+        <article>
+            <h2>Keeping a notebook</h2>
+            <p>A small place for notes, links and half-finished thoughts. Nothing fancy &mdash; just a page I keep around.</p>
+        </article>
+        <article>
+            <h2>On slow mornings</h2>
+            <p>The best ideas tend to arrive before the first coffee is finished. I write them here so they don't drift off.</p>
+        </article>
+        <article>
+            <h2>Reading list</h2>
+            <p>A rotating pile of books and articles. Ask me about any of them.</p>
+        </article>
+        <footer>Updated now and then. &middot; <a href="#top">back to top</a></footer>
+    </div>
+</body>
+</html>

@@ -4,7 +4,12 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>MoaV{% if domain %} - {{ domain }}{% elif server_ip %} - {{ server_ip }}{% endif %} - Dashboard</title>
-    <link rel="icon" type="image/x-icon" href="/favicon.ico">
+    <link rel="icon" type="image/x-icon" href="{{ base_path }}/favicon.ico">
+    <script>
+        /* Path prefix when reverse-proxied behind the secret-path web front
+           (empty on direct access). All asset/API URLs below are built from it. */
+        const BASE_PATH = "{{ base_path }}";
+    </script>
     <style>
         :root {
             --bg: #0a0e17;
@@ -611,12 +616,24 @@
     <div class="toast-container" id="toast-container"></div>
     <div class="shell">
         <div class="topbar">
-            <h1><img src="/logo.png" alt="" class="logo">MoaV</h1>
+            <h1><img src="{{ base_path }}/logo.png" alt="" class="logo">MoaV</h1>
             <div class="topbar-right">
                 <span class="ts">{{ timestamp }}</span>
                 {% if services|selectattr('name', 'equalto', 'grafana')|selectattr('status', 'equalto', 'running')|list %}
                 <a id="grafana-link" href="#" target="_blank" class="btn btn-orange">Grafana</a>
-                <script>document.getElementById('grafana-link').href='https://'+location.hostname+':9444';</script>
+                <script>
+                    /* Secret-path mode: Grafana sits beside admin under the same
+                       slug (/<slug>/grafana/). Otherwise fall back to the :9444
+                       service port. */
+                    (function () {
+                        var link = document.getElementById('grafana-link');
+                        if (BASE_PATH && /\/admin$/.test(BASE_PATH)) {
+                            link.href = location.origin + BASE_PATH.replace(/\/admin$/, '/grafana/');
+                        } else {
+                            link.href = 'https://' + location.hostname + ':9444';
+                        }
+                    })();
+                </script>
                 {% endif %}
                 <button class="btn" onclick="location.reload()">Refresh</button>
             </div>
@@ -864,7 +881,7 @@
                             {% if user.is_donated %}<span class="tag tag-donated">donated</span>{% endif %}
                         </td>
                         <td style="text-align:right;">
-                            <a href="/download/{{ user.username }}" class="dl-link">.zip</a>
+                            <a href="{{ base_path }}/download/{{ user.username }}" class="dl-link">.zip</a>
                         </td>
                     </tr>
                     {% endfor %}
@@ -977,7 +994,7 @@
             result.style.display = 'none';
 
             try {
-                const resp = await fetch('/api/users', {
+                const resp = await fetch(BASE_PATH + '/api/users', {
                     method: 'POST',
                     headers: {'Content-Type': 'application/json'},
                     body: JSON.stringify({ username, batch }),
@@ -1041,7 +1058,7 @@
             document.getElementById('donate-result').style.display = 'none';
 
             try {
-                const resp = await fetch('/api/mahsanet/donate', {
+                const resp = await fetch(BASE_PATH + '/api/mahsanet/donate', {
                     method: 'POST',
                     headers: {'Content-Type': 'application/json'},
                     body: JSON.stringify({ count, prefix, protocols }),
@@ -1068,7 +1085,7 @@
         async function loadMahsanetConfigs() {
             try {
                 /* Load status */
-                const statusResp = await fetch('/api/mahsanet/status');
+                const statusResp = await fetch(BASE_PATH + '/api/mahsanet/status');
                 const status = await statusResp.json();
                 if (status.configured && !status.error) {
                     document.getElementById('mahsa-total').textContent = status.total;
@@ -1080,7 +1097,7 @@
                 }
 
                 /* Load configs */
-                const configResp = await fetch('/api/mahsanet/configs');
+                const configResp = await fetch(BASE_PATH + '/api/mahsanet/configs');
                 if (!configResp.ok) return;
                 const data = await configResp.json();
                 const tbody = document.getElementById('mahsa-configs-body');
@@ -1123,7 +1140,7 @@
 
         async function deleteMahsaConfig(hash) {
             try {
-                const resp = await fetch(`/api/mahsanet/configs/${hash}`, { method: 'DELETE' });
+                const resp = await fetch(`${BASE_PATH}/api/mahsanet/configs/${hash}`, { method: 'DELETE' });
                 if (resp.ok) {
                     loadMahsanetConfigs();
                 } else {

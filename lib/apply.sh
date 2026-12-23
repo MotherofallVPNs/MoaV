@@ -305,6 +305,13 @@ cmd_apply() {
     # Heal a checkout an earlier update wrote owner-only, before build and start.
     repair_checkout_perms
 
+    # Reconcile the management access model before anything is built or started:
+    # derive MGMT_BIND from MGMT_MODE and, in secret-path mode, mint the secret
+    # slug once if absent. Idempotent; never prompts.
+    if [[ "$(apply_mgmt_mode "$SCRIPT_DIR/.env")" == "generated" ]]; then
+        _apply_mark "mgmt-slug generated (secret-path mode)"
+    fi
+
     local profiles="" templates="" setup_jobs="" recreate="" base=""
     if $full; then
         profiles=$(add_enabled_optin_profiles "$(filter_disabled_profiles "$(get_default_profiles)")")

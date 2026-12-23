@@ -1,0 +1,49 @@
+<!DOCTYPE html>
+<!-- %%RANDOM_COMMENT%% -->
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>%%TITLE%%</title>
+    <style>
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        html, body { height: 100%; }
+        body {
+            font-family: 'Segoe UI', system-ui, -apple-system, Roboto, sans-serif;
+            background: %%BG_COLOR%%;
+            color: #e8e8ea;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            text-align: center;
+            padding: 24px;
+        }
+        .card {
+            max-width: 540px;
+        }
+        .dot {
+            width: 54px; height: 54px; margin: 0 auto 28px;
+            border-radius: 50%;
+            border: 3px solid %%ACCENT_COLOR%%;
+            border-top-color: transparent;
+            animation: spin 1.1s linear infinite;
+        }
+        @keyframes spin { to { transform: rotate(360deg); } }
+        h1 {
+            font-size: 1.9rem; font-weight: 600; letter-spacing: .5px;
+            color: %%ACCENT_COLOR%%; margin-bottom: 14px;
+        }
+        p { font-size: 1rem; line-height: 1.6; color: #b8b8be; margin-bottom: 10px; }
+        .foot { margin-top: 30px; font-size: .8rem; color: #7a7a82; }
+    </style>
+</head>
+<body>
+    <main class="card">
+        <div class="dot"></div>
+        <h1>%%HEADING%%</h1>
+        <p>%%FOOTER%%</p>
+        <p>We're putting the finishing touches on something new. Please check back soon.</p>
+        <div class="foot">Thanks for your patience.</div>
+    </main>
+</body>
+</html>

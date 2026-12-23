@@ -42,6 +42,12 @@ client = TestClient(main.app, raise_server_exceptions=False)
 
 r = client.get("/api/health")
 check("/api/health answers 200 without auth", r.status_code == 200)
+# Anti-fingerprinting: /api/health must not leak a distinguishing MoaV detail.
+check("/api/health body is minimal (no timestamp/build)", r.json() == {"status": "ok"})
+# The Server banner must not advertise uvicorn (a Python-admin-service tell);
+# it is normalized to blend with the decoy nginx on :80.
+srv = r.headers.get("server", "")
+check(f"Server banner is not uvicorn (got '{srv}')", "uvicorn" not in srv.lower())
 
 r = client.get("/")
 check("dashboard without credentials is 401", r.status_code == 401)
