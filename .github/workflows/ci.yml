@@ -108,6 +108,10 @@ jobs:
         run: bash tests/bundle-enabled-only-test.sh
       - name: docker management-plane isolation
         run: bash tests/network-isolation-test.sh
+      - name: anti-fingerprint surface gate (public ports are transports only, mgmt hidden, decoy randomized)
+        run: bash tests/anti-fingerprint-surface-test.sh
+      - name: per-install Reality target selection (no shared default)
+        run: bash tests/reality-target-selection-test.sh
       - name: monitoring socket removal
         run: bash tests/exporter-socket-test.sh
       - name: sing-box per-user metrics + MahsaNet ads_url
