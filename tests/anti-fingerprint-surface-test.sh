@@ -108,16 +108,30 @@ done
 
 # --- decoy randomization is present (cohort camouflage) ----------------------
 RND="$ROOT/configs/decoy/40-randomize.sh"
+WEB="$ROOT/web"
 if [ -f "$RND" ]; then
-    ntitle=$(awk '/Titles/{f=1;next} f&&/^    "/{c++} f&&/^shift/{f=0} END{print c+0}' "$RND")
-    ntheme=$(grep -cE '^\s+[0-9]+\) #' "$RND")
-    [ "${ntitle:-0}" -ge 3 ] && ok "decoy randomizes the title across >=3 options ($ntitle)" \
-        || bad "decoy title pool too small ($ntitle) — installs look alike"
+    # Multiple ARCHETYPES so installs don't all look like the same kind of site.
+    narch=$(ls "$WEB"/index.html.template "$WEB"/decoy-*.html.template 2>/dev/null | wc -l | tr -d ' ')
+    [ "${narch:-0}" -ge 2 ] \
+        && ok "decoy ships >=2 site archetypes ($narch) — installs aren't one cohort" \
+        || bad "only $narch decoy archetype(s) — every install looks like the same site"
+    # The randomizer must actually select among them, randomize the theme, and
+    # inject per-deploy entropy.
+    grep -q 'decoy-\*.html.template' "$RND" \
+        && ok "randomizer selects among the archetype templates" \
+        || bad "randomizer does not enumerate the archetype templates"
+    ntheme=$(grep -cE '^\s+[0-9]+\) BG_COLOR=' "$RND")
     [ "${ntheme:-0}" -ge 3 ] && ok "decoy randomizes the color theme across >=3 options ($ntheme)" \
         || bad "decoy theme pool too small ($ntheme)"
     grep -q 'RANDOM_COMMENT' "$RND" \
         && ok "decoy injects a per-deploy random marker (changes the page hash)" \
         || bad "decoy has no per-deploy entropy — the body hash is a constant"
+    # No archetype may leak a transport/brand string that unmasks the decoy.
+    if grep -riqE 'moav|wireguard|reality|xray|vless|v2ray' "$WEB"/*.html.template; then
+        bad "a decoy template contains a transport/brand string"
+    else
+        ok "no decoy template leaks a transport/brand string"
+    fi
 else
     bad "configs/decoy/40-randomize.sh missing — the decoy is a static cross-install constant"
 fi
