@@ -1069,6 +1069,10 @@ main() {
             shift
             cmd_status "$@"
             ;;
+        mgmt-url)
+            shift
+            cmd_mgmt_url "$@"
+            ;;
         logs)
             shift
             cmd_logs "$@"

@@ -1097,12 +1097,13 @@ EOF
     $pass && return 0 || return 1
 }
 
-# Management-plane exposure: the admin dashboard, Grafana and grafana-proxy are
-# the box's loudest fingerprint. They should NOT answer on the public IP.
+# Management-plane exposure: the standalone admin dashboard, Grafana and
+# grafana-proxy ports are the box's loudest fingerprint. Report the access model
+# (MGMT_MODE) and confirm no management surface answers on the public IP.
 doctor_check_exposure() {
     local env_file="$SCRIPT_DIR/.env"
-    local mgmt_bind port_admin port_grafana server
-    mgmt_bind=$(get_env_val "MGMT_BIND" "$env_file" "127.0.0.1")
+    local mode port_admin port_grafana server
+    mode=$(resolve_mgmt_mode "$env_file")
     port_admin=$(get_env_val "PORT_ADMIN" "$env_file" "9443")
     port_grafana=$(get_env_val "PORT_GRAFANA" "$env_file" "9444")
     # Strip any trailing "# comment" the .env note syntax allows.
@@ -1111,9 +1112,25 @@ doctor_check_exposure() {
     [[ -z "$server" ]] && server=$(get_env_val "SERVER_IP" "$env_file" "your-server")
     [[ -z "$server" ]] && server="your-server"
 
-    case "$mgmt_bind" in
-        127.0.0.1|localhost|::1)
-            echo -e "    ${GREEN}✓${NC} Management plane bound to loopback (MGMT_BIND=$mgmt_bind) — not on the public IP"
+    case "$mode" in
+        secret-path)
+            local admin_url grafana_url slug
+            admin_url=$(get_mgmt_admin_url "$env_file")
+            grafana_url=$(get_mgmt_grafana_url "$env_file")
+            slug=$(get_env_val "MGMT_SLUG" "$env_file" "")
+            echo -e "    ${GREEN}✓${NC} Management access consolidated behind the web front (MGMT_MODE=secret-path)"
+            echo -e "      ${DIM}The standalone admin/Grafana ports are off the public IP; the web front${NC}"
+            echo -e "      ${DIM}serves the decoy on every path and the dashboards only under a secret path.${NC}"
+            if [[ -z "$slug" ]]; then
+                echo -e "      ${RED}✗${NC} MGMT_SLUG is empty — run 'moav mgmt-url rotate' (or 'moav apply') to set one."
+                return 1
+            fi
+            [[ -n "$admin_url" ]]   && echo -e "      ${DIM}admin:   ${admin_url}${NC}"
+            [[ -n "$grafana_url" ]] && echo -e "      ${DIM}grafana: ${grafana_url}${NC}"
+            return 0
+            ;;
+        loopback)
+            echo -e "    ${GREEN}✓${NC} Management plane bound to loopback (MGMT_MODE=loopback) — not on the public IP"
             echo -e "      ${DIM}Reach the dashboards from your machine over an SSH port-forward:${NC}"
             echo -e "      ${DIM}  ssh -L ${port_admin}:127.0.0.1:${port_admin} -L ${port_grafana}:127.0.0.1:${port_grafana} root@${server}${NC}"
             echo -e "      ${DIM}then open https://127.0.0.1:${port_admin} (admin) / https://127.0.0.1:${port_grafana} (Grafana).${NC}"
@@ -1122,10 +1139,10 @@ doctor_check_exposure() {
         *)
             local wl
             wl=$(get_env_val "ADMIN_IP_WHITELIST" "$env_file" "")
-            echo -e "    ${YELLOW}!${NC} Management plane published on the public IP (MGMT_BIND=$mgmt_bind)"
+            echo -e "    ${YELLOW}!${NC} Management plane published on the public IP (MGMT_MODE=public)"
             echo -e "      ${DIM}A branded admin 401 and a Grafana login next to the transports are the${NC}"
-            echo -e "      ${DIM}cheapest 'this is a proxy host' tell a censor has. Prefer MGMT_BIND=127.0.0.1${NC}"
-            echo -e "      ${DIM}+ an SSH tunnel. If it must stay public, at minimum set ADMIN_IP_WHITELIST.${NC}"
+            echo -e "      ${DIM}cheapest 'this is a proxy host' tell a censor has. Prefer MGMT_MODE=secret-path${NC}"
+            echo -e "      ${DIM}or loopback. If it must stay public, at minimum set ADMIN_IP_WHITELIST.${NC}"
             if [[ -z "$wl" ]]; then
                 echo -e "      ${RED}✗${NC} ADMIN_IP_WHITELIST is empty — the admin dashboard answers ANY source IP."
                 return 1

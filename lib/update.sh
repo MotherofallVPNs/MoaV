@@ -260,6 +260,7 @@ cmd_update() {
         fi
         repair_checkout_perms
         check_component_versions
+        migrate_mgmt_mode
         migrate_dns_tunnel_state
         check_env_additions
         print_post_update_apply_steps
@@ -292,6 +293,7 @@ cmd_update() {
         # happened, so there are no config-template changes to diff.
         repair_checkout_perms
         check_component_versions
+        migrate_mgmt_mode
         migrate_dns_tunnel_state
         check_env_additions
         print_post_update_apply_steps
@@ -757,6 +759,36 @@ prune_dangling_images() {
 # would append the new defaults, putting their .env in a state that conflicts with their currently
 # running tunnel. This migration writes explicit values first — derived from what's actually
 # running — so check_env_additions sees all three vars present and skips them.
+# Pin the management access model (MGMT_MODE) for EXISTING installs before
+# check_env_additions would append the new `secret-path` default.
+#
+# An install that already carries an explicit MGMT_BIND went through the earlier
+# loopback hardening; flipping it to the new secret-path default on update would
+# silently open a public web-front port it never had. So derive and persist the
+# equivalent MGMT_MODE (loopback / public) from that MGMT_BIND — then
+# check_env_additions sees MGMT_MODE present and skips it, preserving behaviour.
+# A truly fresh/pre-hardening .env (no MGMT_MODE, no MGMT_BIND) is left untouched
+# and adopts the secret-path default from .env.example.
+migrate_mgmt_mode() {
+    local env_file="$SCRIPT_DIR/.env"
+    [[ ! -f "$env_file" ]] && return 0
+
+    # Already explicit — nothing to do.
+    grep -q '^MGMT_MODE=' "$env_file" && return 0
+    # No prior bind choice either — let the new default (secret-path) apply.
+    grep -q '^MGMT_BIND=' "$env_file" || return 0
+
+    local bind mode
+    bind=$(get_env_val "MGMT_BIND" "$env_file" "127.0.0.1")
+    case "$bind" in
+        0.0.0.0|::) mode="public" ;;
+        *)          mode="loopback" ;;
+    esac
+    info "Preserving management access model (MGMT_BIND=$bind present → MGMT_MODE=$mode)..."
+    update_env_var "$env_file" "MGMT_MODE" "$mode"
+    echo "  Set MGMT_MODE=$mode (switch to secret-path for a web-front URL: edit .env, then moav apply)"
+}
+
 migrate_dns_tunnel_state() {
     local env_file="$SCRIPT_DIR/.env"
     [[ ! -f "$env_file" ]] && return 0
