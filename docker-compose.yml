@@ -935,7 +935,11 @@ services:
       - moav_net
       - moav_mgmt   # docker-proxy; stays on moav_net for the service APIs
     ports:
-      - "${PORT_ADMIN:-9443}:8443"
+      # Management plane: bound to loopback by default (MGMT_BIND=127.0.0.1) so a
+      # probe-resistant box exposes NO branded admin surface on its public IP.
+      # Reach it via `moav tunnel` / SSH port-forward. Set MGMT_BIND=0.0.0.0 to
+      # publish (then rely on ADMIN_IP_WHITELIST + a real cert). See .env.example.
+      - "${MGMT_BIND:-127.0.0.1}:${PORT_ADMIN:-9443}:8443"
     volumes:
       - .:/project:ro                              # Scripts and assets (read-only)
       - ./outputs:/project/outputs                 # User bundles (read-write for user-add.sh)
@@ -1041,7 +1045,8 @@ services:
     networks:
       - moav_net
     ports:
-      - "${PORT_GRAFANA:-9444}:3000"
+      # Management plane: loopback by default (see MGMT_BIND in .env.example).
+      - "${MGMT_BIND:-127.0.0.1}:${PORT_GRAFANA:-9444}:3000"
     volumes:
       - ./configs/monitoring/grafana/grafana.ini:/etc/grafana/grafana.ini:ro
       - ./configs/monitoring/grafana/provisioning:/etc/grafana/provisioning:ro
@@ -1107,7 +1112,10 @@ services:
     networks:
       - moav_net
     ports:
-      - "${PORT_GRAFANA_PROXY:-2083}:443"
+      # Management plane: loopback by default. The grafana-proxy is only useful
+      # publicly when fronted by a CDN (GRAFANA_SUBDOMAIN); operators doing that
+      # set MGMT_BIND=0.0.0.0. Otherwise it stays off the public IP. (MGMT_BIND)
+      - "${MGMT_BIND:-127.0.0.1}:${PORT_GRAFANA_PROXY:-2083}:443"
     volumes:
       - ./scripts/grafana-proxy-entrypoint.sh:/scripts/grafana-proxy-entrypoint.sh:ro
       - moav_certs:/certs:ro
