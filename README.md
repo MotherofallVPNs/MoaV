@@ -507,6 +507,17 @@ See [CHANGELOG.md](CHANGELOG.md) for release notes and version history.
 
 Every star helps someone else find a way through. Thank you.
 
+<table>
+  <tr>
+    <td><a href="https://raw.githubusercontent.com/MotherofallVPNs/MoaV/refs/heads/chart/clone-history.svg"><img src="https://raw.githubusercontent.com/MotherofallVPNs/MoaV/refs/heads/chart/clone-history.svg" alt="MoaV clone history" width="400"></a></td>
+    <td><a href="https://raw.githubusercontent.com/MotherofallVPNs/MoaV/refs/heads/chart/view-history.svg"><img src="https://raw.githubusercontent.com/MotherofallVPNs/MoaV/refs/heads/chart/view-history.svg" alt="MoaV view history" width="400"></a></td>
+  </tr>
+  <tr>
+    <td><a href="https://raw.githubusercontent.com/MotherofallVPNs/MoaV/refs/heads/chart/clone-history-moav-client.svg"><img src="https://raw.githubusercontent.com/MotherofallVPNs/MoaV/refs/heads/chart/clone-history-moav-client.svg" alt="moav-client clone history" width="400"></a></td>
+    <td><a href="https://raw.githubusercontent.com/MotherofallVPNs/MoaV/refs/heads/chart/view-history-moav-client.svg"><img src="https://raw.githubusercontent.com/MotherofallVPNs/MoaV/refs/heads/chart/view-history-moav-client.svg" alt="moav-client view history" width="400"></a></td>
+  </tr>
+</table>
+
 ---
 ## Disclaimer
 
