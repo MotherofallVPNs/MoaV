@@ -154,6 +154,7 @@ show_usage() {
     echo "  conduit-offsets CMD   Manage Conduit lifetime-offset auto-updater (install/uninstall/status)"
     echo "  cert [CMD]            TLS certificate status/renew + auto-renewal timer (install/uninstall)"
     echo "  net [status|apply|revert]  Kernel network tuning (BBR, buffers) for throughput"
+    echo "  hysteria-hop [status|apply|revert]  Opt-in Hysteria2 UDP port hopping (anti-throttle DNAT)"
     echo "  setup-dns             Free port 53 for DNS tunnels (disables systemd-resolved)"
     echo "  switch-dns [NAME|off] Enable/disable DNS tunnel daemons (dnstt/masterdns/xdns)"
     echo ""

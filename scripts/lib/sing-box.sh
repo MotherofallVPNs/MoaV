@@ -53,7 +53,11 @@ singbox_add_user() {
 
 singbox_reality_link() {
     local label="$1" host="$2"
-    echo "vless://${USER_UUID}@${host}:443?encryption=none&flow=xtls-rprx-vision&security=reality&sni=${REALITY_TARGET_HOST}&fp=random&pbk=${REALITY_PUBLIC_KEY}&sid=${REALITY_SHORT_ID}&type=tcp#$(moav_name_prefix)Reality-${label}"
+    # fp=chrome (not random): Chrome is the dominant real-browser uTLS fingerprint
+    # to blend into, and X25519MLKEM768 post-quantum key exchange is only
+    # guaranteed for the chrome/firefox/safari fingerprints — a randomized fp can
+    # break REALITY's PQ handshake. Matches the XHTTP-Reality link (xray.sh).
+    echo "vless://${USER_UUID}@${host}:443?encryption=none&flow=xtls-rprx-vision&security=reality&sni=${REALITY_TARGET_HOST}&fp=chrome&pbk=${REALITY_PUBLIC_KEY}&sid=${REALITY_SHORT_ID}&type=tcp#$(moav_name_prefix)Reality-${label}"
 }
 
 singbox_trojan_link() {
@@ -66,9 +70,19 @@ singbox_anytls_link() {
     echo "anytls://${USER_PASSWORD}@${host}:${PORT_ANYTLS:-8445}?sni=${DOMAIN}&insecure=0#$(moav_name_prefix)AnyTLS-${label}"
 }
 
+# Opt-in port hopping: when HYSTERIA2_PORT_HOPPING=true, append &mport=RANGE so
+# standard hysteria2 clients (official, v2rayNG, NekoBox, Hiddify) rotate the
+# destination UDP port across the range (the host DNAT redirects it all to :443).
+# The base :443 stays in the link, so a client that ignores mport still connects
+# and every already-distributed link keeps working unchanged.
+singbox_hysteria2_mport() {
+    [[ "${HYSTERIA2_PORT_HOPPING:-false}" == "true" && -n "${HYSTERIA2_PORT_HOP_RANGE:-}" ]] \
+        && printf '&mport=%s' "${HYSTERIA2_PORT_HOP_RANGE}"
+}
+
 singbox_hysteria2_link() {
     local label="$1" host="$2"
-    echo "hysteria2://${USER_PASSWORD}@${host}:443?sni=${DOMAIN}&obfs=salamander&obfs-password=${HYSTERIA2_OBFS_PASSWORD}#$(moav_name_prefix)Hysteria2-${label}"
+    echo "hysteria2://${USER_PASSWORD}@${host}:443?sni=${DOMAIN}&obfs=salamander&obfs-password=${HYSTERIA2_OBFS_PASSWORD}$(singbox_hysteria2_mport)#$(moav_name_prefix)Hysteria2-${label}"
 }
 
 # CDN routes through a fronting address (CDN_ADDRESS), not the server IP, so it

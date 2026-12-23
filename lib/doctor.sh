@@ -1067,6 +1067,19 @@ EOF
         else
             echo -e "    ${GREEN}✓${NC} $label: $host resolves ($resolver_label, TCP probe skipped)"
         fi
+
+        # REALITY handshake criteria (xray's recommendation): the target must do
+        # TLS 1.3 + HTTP/2 (h2) + X25519, else REALITY's stolen-cert camouflage is
+        # unconvincing (or fails outright). A host-side openssl probe so a bad SNI
+        # is never silently trusted. Necessary-not-sufficient — see the function.
+        case "$(reality_target_verify "$host" "$port"; echo $?)" in
+            *0) echo -e "    ${GREEN}✓${NC} $label: $host meets REALITY criteria (TLS1.3 + h2 + X25519)" ;;
+            *1) echo -e "    ${RED}✗${NC} $label: $host FAILS REALITY criteria (needs TLS1.3 + h2 + X25519)"
+                echo -e "      ${DIM}A target without h2/TLS1.3/X25519 is not browser-realistic (e.g. an"
+                echo -e "      ${DIM}HTTP/1.1-only host). Pick a vetted target: moav doctor reality --help.${NC}"
+                pass=false ;;
+            *2) echo -e "    ${DIM}○${NC} $label: REALITY criteria not verified (no openssl or probe blocked)" ;;
+        esac
     }
 
     [[ "$enable_reality" == "true" ]] && _doctor_reality_one "VLESS Reality (:443)" "sing-box" "REALITY_TARGET" "www.cloudflare.com:443"
