@@ -129,7 +129,10 @@ cat << EOF
     location = /${SLUG}/grafana { return 301 /${SLUG}/grafana/; }
     location /${SLUG}/grafana/ {
         set \$grafana_upstream "grafana:3000";
-        proxy_pass http://\$grafana_upstream;
+        # Grafana serves TLS on :3000 whenever a cert exists (and this front only
+        # runs when one does), so proxy over https; same as the grafana-proxy.
+        proxy_pass https://\$grafana_upstream;
+        proxy_ssl_verify off;
         proxy_set_header Host \$host;
         proxy_set_header X-Real-IP \$remote_addr;
         proxy_set_header X-Forwarded-For \$proxy_add_x_forwarded_for;
