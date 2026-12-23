@@ -895,7 +895,7 @@ jobs:
           # thing that re-renders the sing-box config), then regenerate.
           rerender() {  # <label>
             echo "::group::re-render: $1"
-            docker run --rm -v moav_moav_state:/state alpine:3.24 rm -f /state/.bootstrapped
+            docker run --rm -v moav_moav_state:/state alpine:3.25 rm -f /state/.bootstrapped
             docker compose --profile setup run --rm bootstrap \
               || { echo "::endgroup::"; echo "::error::bootstrap failed with $1"; exit 1; }
             own
