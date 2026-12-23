@@ -34,18 +34,19 @@ else
 fi
 echo "[grafana] App title: $APP_TITLE"
 
-# Construct Grafana root URL from subdomain + domain
-if [ -n "${GRAFANA_SUBDOMAIN:-}" ] && [ -n "${DOMAIN:-}" ]; then
-    export GF_SERVER_ROOT_URL="https://${GRAFANA_SUBDOMAIN}.${DOMAIN}:2083/"
-    echo "[grafana] Root URL: $GF_SERVER_ROOT_URL"
-elif [ "${MGMT_MODE:-}" = "secret-path" ] && [ -n "${MGMT_SLUG:-}" ]; then
-    # Secret-path web front: Grafana is served under /<slug>/grafana/ by the
-    # mgmt-front. Tell Grafana its base path so it prefixes its own assets/links.
+# Construct Grafana root URL. Secret-path takes precedence: when the mgmt front
+# is the public entry (MGMT_MODE=secret-path), Grafana is served under
+# /<slug>/grafana/ and must know that base path, regardless of any
+# GRAFANA_SUBDOMAIN (whose grafana-proxy is loopback-only in that mode anyway).
+if [ "${MGMT_MODE:-}" = "secret-path" ] && [ -n "${MGMT_SLUG:-}" ]; then
     _gf_host="${DOMAIN:-${SERVER_IP:-localhost}}"
     _gf_slug=$(printf '%s' "${MGMT_SLUG}" | tr -cd 'A-Za-z0-9_-')
     export GF_SERVER_ROOT_URL="https://${_gf_host}:${MGMT_FRONT_PORT:-2053}/${_gf_slug}/grafana/"
     export GF_SERVER_SERVE_FROM_SUB_PATH="true"
     echo "[grafana] Root URL (secret-path): $GF_SERVER_ROOT_URL"
+elif [ -n "${GRAFANA_SUBDOMAIN:-}" ] && [ -n "${DOMAIN:-}" ]; then
+    export GF_SERVER_ROOT_URL="https://${GRAFANA_SUBDOMAIN}.${DOMAIN}:2083/"
+    echo "[grafana] Root URL: $GF_SERVER_ROOT_URL"
 fi
 
 # =============================================================================
