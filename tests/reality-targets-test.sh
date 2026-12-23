@@ -39,7 +39,9 @@ fi
 reality_target_verify "" >/dev/null 2>&1; rc=$?
 [[ $rc -eq 1 ]] && ok "empty host -> 1 (bad)" || bad "empty host -> $rc (expected 1)"
 
-# No openssl on PATH -> inconclusive (2), never a false verdict.
+# No openssl on PATH -> inconclusive (2), never a false verdict. Overriding PATH
+# in this subshell is deliberate — it is how we hide openssl from the verifier.
+# shellcheck disable=SC2123  # intentional: simulate a host without openssl
 ( PATH="/nonexistent"; reality_target_verify "example.com" >/dev/null 2>&1; exit $? )
 rc=$?
 [[ $rc -eq 2 ]] && ok "no openssl -> 2 (inconclusive)" || bad "no openssl -> $rc (expected 2)"
