@@ -149,7 +149,7 @@ if [[ "${ENABLE_REALITY:-true}" == "true" ]]; then
       "tls": {
         "enabled": true,
         "server_name": "${REALITY_TARGET_HOST}",
-        "utls": {"enabled": true, "fingerprint": "random"},
+        "utls": {"enabled": true, "fingerprint": "chrome"},
         "reality": {
           "enabled": true,
           "public_key": "${REALITY_PUBLIC_KEY}",

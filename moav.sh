@@ -99,6 +99,7 @@ trap goodbye SIGINT
 # -----------------------------------------------------------------------------
 source "$SCRIPT_DIR/lib/common.sh"
 source "$SCRIPT_DIR/lib/nettune.sh"   # before doctor: doctor_check_net calls nt_*
+source "$SCRIPT_DIR/lib/porthop.sh"   # Hysteria2 UDP port-hopping DNAT (opt-in)
 source "$SCRIPT_DIR/lib/peers.sh"     # doctor_check_peers + the --fix repair
 source "$SCRIPT_DIR/lib/hostload.sh"  # doctor_check_host (load/swap/zombies)
 source "$SCRIPT_DIR/lib/donate.sh"
@@ -260,11 +261,24 @@ get_env_val() {
 
 # Reality fallback target — vetted lists + DNS validation (#115).
 # NXDOMAIN target → every TLS hello RSTs, bundle silently breaks.
+# A REALITY target must do TLS 1.3 + HTTP/2 (h2) + X25519 with a valid cert for a
+# browsable, high-collateral site (verify with `reality_target_verify` /
+# `moav doctor reality`). TLS1.3+h2 is necessary but not sufficient — some sites
+# pass the probe yet fail a real REALITY handshake, so prefer known-good members
+# and handshake-test before trusting a new one.
+#
+# EXCLUDED (verified bad 2026-12-23): origin-www.amazon.com — HTTP/1.1 only (no
+# h2), serves an internal *.peg.a2z.com cert, and returns HTTP 400 to a browser
+# request. Not browser-realistic → never add it to this pool.
 REALITY_TARGETS_GLOBAL=(
     "www.cloudflare.com:443"
     "www.apple.com:443"
     "cdn.kernel.org:443"
     "www.microsoft.com:443"
+    "dl.google.com:443"             # ok; download host (less browser-realistic)
+    "www.samsung.com:443"           # strong: own cert, non-Google ASN diversity
+    "play.google.com:443"           # high-collateral, h2
+    "status.play.google.com:443"    # weaker: lower-traffic/collateral, easy to single out
 )
 # SNI cover for clients inside Iran.
 REALITY_TARGETS_IRAN=(
@@ -287,6 +301,41 @@ reality_target_resolves() {
         nslookup -timeout=4 "$host" >/dev/null 2>&1 && return 0
     fi
     return 1
+}
+
+# reality_target_verify <host> [port] — check a REALITY target meets xray's
+# recommended criteria: TLS 1.3 + HTTP/2 (h2 via ALPN) + X25519 key exchange, in
+# one real handshake. Forcing -groups X25519 means a completed TLS1.3 handshake
+# proves X25519 support; requiring ALPN h2 rejects HTTP/1.1-only hosts (e.g. the
+# excluded origin-www.amazon.com). This is a transport probe only — it cannot
+# detect a site that passes TLS yet fails a true REALITY handshake, nor in-Iran
+# reachability, so treat a pass as necessary-not-sufficient.
+# Returns: 0 = meets criteria, 1 = definitively bad (missing TLS1.3/h2/X25519),
+#          2 = inconclusive (no openssl, or probe could not complete).
+reality_target_verify() {
+    local host="$1" port="${2:-443}"
+    [[ -n "$host" ]] || return 1
+    command -v openssl >/dev/null 2>&1 || return 2
+
+    # NB: no -brief — brief mode suppresses the "ALPN protocol:" line we need.
+    # Wrap in a timeout so an unresponsive target can't hang bootstrap/doctor.
+    local to=""
+    if command -v timeout >/dev/null 2>&1; then to="timeout 8"
+    elif command -v gtimeout >/dev/null 2>&1; then to="gtimeout 8"; fi
+    local out
+    out=$(printf 'Q' | $to openssl s_client -connect "${host}:${port}" -servername "$host" \
+            -tls1_3 -alpn h2 -groups X25519 2>&1)
+    # A connect/transport failure (DNS, timeout, refused) is inconclusive, not a
+    # verdict on the target's TLS capabilities.
+    if printf '%s' "$out" | grep -qiE 'connect:errno|No route|timed out|refused|Name or service|gethostby'; then
+        return 2
+    fi
+    # TLS 1.3 negotiated? ("New, TLSv1.3, ..." / "Protocol  : TLSv1.3").
+    printf '%s' "$out" | grep -qiE 'TLSv1\.3' || return 1
+    # h2 offered via ALPN? ("ALPN protocol: h2"). "No ALPN negotiated" fails this,
+    # which is exactly why origin-www.amazon.com is rejected.
+    printf '%s' "$out" | grep -qiE 'ALPN protocol[s]?: *h2( |$)' || return 1
+    return 0
 }
 
 show_vetted_reality_targets() {
@@ -322,9 +371,22 @@ validate_reality_targets() {
 
         host_port=$(get_env_val "$key" "$env_file" "www.cloudflare.com:443")
         host="${host_port%%:*}"
+        local vport="${host_port##*:}"
+        [[ "$vport" == "$host_port" ]] && vport=443
 
         if reality_target_resolves "$host"; then
             info "$key host '$host' resolves ✓"
+            # Advisory REALITY-criteria check (TLS1.3 + h2 + X25519). Resolving is
+            # necessary but not sufficient; warn so a bad SNI is never silently
+            # used, but do not block bootstrap on a (possibly flaky) network probe.
+            local vrc=0; reality_target_verify "$host" "$vport" || vrc=$?
+            case $vrc in
+                1) warn "$key host '$host' does NOT meet REALITY criteria (needs TLS1.3 + h2 + X25519)"
+                   echo "    Reality's stolen-cert camouflage will be weak or fail. Prefer a vetted target:"
+                   show_vetted_reality_targets
+                   echo "    Verify any candidate with: moav doctor reality" ;;
+                2) : ;;  # no openssl / probe blocked — stay quiet, DNS already OK
+            esac
             continue
         fi
 
@@ -1061,6 +1123,10 @@ main() {
             shift
             cmd_net "$@"
             ;;
+        hysteria-hop|hysteria_hop|hy2-hop|port-hop|porthop)
+            shift
+            cmd_hysteria_hop "$@"
+            ;;
         conduit-offsets|conduit_offsets|conduit-lifetime)
             shift
             cmd_conduit_offsets "$@"
@@ -1093,5 +1159,9 @@ main() {
     esac
 }
 
-# Run main
-main "$@"
+# Run main only when executed directly (incl. via the /usr/local/bin/moav
+# symlink), not when sourced. Unit tests source this file to exercise the vetted
+# REALITY pool and reality_target_verify without running the CLI.
+if [[ "${BASH_SOURCE[0]}" == "${0}" ]]; then
+    main "$@"
+fi
