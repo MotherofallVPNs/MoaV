@@ -200,7 +200,7 @@ cmd_domainless() {
     echo "    • DNS tunnels (dnstt, Slipstream, MasterDNS, XDNS)"
     echo ""
     echo -e "  ${GREEN}Will remain available:${NC}"
-    echo "    • Reality (VLESS) — uses dl.google.com for TLS camouflage"
+    echo "    • Reality (VLESS) — per-install TLS camouflage target"
     echo "    • XHTTP (VLESS+Reality)"
     echo "    • Shadowsocks-2022"
     echo "    • WireGuard (direct UDP)"
