@@ -1157,6 +1157,7 @@ start_services() {
 
         if echo "$profiles" | grep -qE "admin|monitoring|all"; then
             print_tls_selfsigned_note
+            print_mgmt_tunnel_note
             echo ""
         fi
         show_log_help

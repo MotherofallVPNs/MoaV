@@ -175,6 +175,7 @@ run_bootstrap() {
             fi
             if echo "$SELECTED_PROFILE_STRING" | grep -qE "admin|monitoring|all"; then
                 print_tls_selfsigned_note
+                print_mgmt_tunnel_note
             fi
             echo ""
         else

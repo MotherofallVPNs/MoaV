@@ -91,6 +91,25 @@ print_tls_selfsigned_note() {
     echo -e "        expected; click Advanced → Proceed. Set a DOMAIN for a trusted Let's Encrypt cert."
 }
 
+print_mgmt_tunnel_note() {
+    # When the management plane is loopback-only (the default), the dashboards
+    # are NOT reachable on the public IP -- tell the operator how to tunnel in.
+    local mgmt_bind admin_port grafana_port server
+    mgmt_bind=$(get_env_val "MGMT_BIND" .env "127.0.0.1")
+    case "$mgmt_bind" in ""|127.0.0.1|localhost|::1) : ;; *) return 0 ;; esac
+    admin_port=$(get_env_val "PORT_ADMIN" .env "9443")
+    grafana_port=$(get_env_val "PORT_GRAFANA" .env "9444")
+    server=$(get_env_val "DOMAIN" .env "")
+    [[ -z "$server" ]] && server=$(get_env_val "SERVER_IP" .env "your-server")
+    [[ -z "$server" ]] && server="your-server"
+    echo -e "  ${YELLOW}Note:${NC} the admin/Grafana ports are bound to loopback (MGMT_BIND=127.0.0.1), so"
+    echo -e "        they do NOT answer on your public IP -- an anti-fingerprinting default. The URLs"
+    echo -e "        above are the service addresses; reach them with an SSH port-forward:"
+    echo -e "        ${CYAN}ssh -L ${admin_port}:127.0.0.1:${admin_port} -L ${grafana_port}:127.0.0.1:${grafana_port} root@${server}${NC}"
+    echo -e "        then browse ${CYAN}https://127.0.0.1:${admin_port}${NC} / ${CYAN}https://127.0.0.1:${grafana_port}${NC} locally."
+    echo -e "        (Set MGMT_BIND=0.0.0.0 in .env to publish them -- then also set ADMIN_IP_WHITELIST.)"
+}
+
 print_header() {
     # Only clear when stdout is a TTY (avoids "TERM not set" abort under setsid).
     if [[ -t 1 ]]; then
@@ -250,6 +269,11 @@ get_admin_url() {
     local domain=$(get_env_val "DOMAIN" .env "")
     local server_ip=$(get_env_val "SERVER_IP" .env "")
     local admin_host="${domain:-${server_ip:-localhost}}"
+    # NB: this is the panel's canonical address (the --json contract consumed by
+    # moav-deploy-app). By default the port is bound to loopback (MGMT_BIND), so
+    # it is reachable only via an SSH port-forward -- print_mgmt_tunnel_note
+    # tells the operator how. Do not fold the bind into this URL; it would break
+    # the JSON contract.
     echo "https://${admin_host}:${admin_port}"
 }
 
@@ -260,6 +284,8 @@ get_grafana_url() {
     local domain=$(get_env_val "DOMAIN" .env "")
     local server_ip=$(get_env_val "SERVER_IP" .env "")
     local grafana_host="${domain:-${server_ip:-localhost}}"
+    # Canonical address (see get_admin_url): loopback-bound by default, reached
+    # via SSH tunnel; print_mgmt_tunnel_note explains. Don't fold MGMT_BIND here.
     echo "https://${grafana_host}:${grafana_port}"
 }
 
