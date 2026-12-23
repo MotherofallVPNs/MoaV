@@ -1023,6 +1023,7 @@ main() {
             repair_checkout_perms
             check_component_versions
             check_source_rebuilds "${2:-}"
+            migrate_mgmt_mode
             migrate_dns_tunnel_state
             check_env_additions
             check_config_template_changes "${2:-}"
