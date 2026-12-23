@@ -937,8 +937,8 @@ services:
     ports:
       # Management plane: bound to loopback by default (MGMT_BIND=127.0.0.1) so a
       # probe-resistant box exposes NO branded admin surface on its public IP.
-      # Reach it via `moav tunnel` / SSH port-forward. Set MGMT_BIND=0.0.0.0 to
-      # publish (then rely on ADMIN_IP_WHITELIST + a real cert). See .env.example.
+      # Reach it over an SSH port-forward. Set MGMT_BIND=0.0.0.0 to publish (then
+      # rely on ADMIN_IP_WHITELIST + a real cert). See .env.example.
       - "${MGMT_BIND:-127.0.0.1}:${PORT_ADMIN:-9443}:8443"
     volumes:
       - .:/project:ro                              # Scripts and assets (read-only)
