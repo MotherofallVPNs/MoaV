@@ -120,9 +120,38 @@ fi
 # --- proxy arguments -------------------------------------------------------------
 # Note: -verbose removed to reduce log noise (SDP offers/answers)
 # /internal/metrics: relayed bytes and connection timeouts as counters.
+#
+# This container runs with network_mode: host, so a `-metrics-address 0.0.0.0`
+# bind publishes the Prometheus endpoint straight onto the server's PUBLIC IP
+# (bypassing Docker's port layer entirely) -- an unauthenticated, Go-runtime-
+# fingerprintable informative responder sitting next to otherwise probe-resistant
+# transports. A censor scanning the box gets a free "this is a proxy host" tell.
+#
+# Prometheus scrapes this over `host.docker.internal:9998`, which Docker maps to
+# the host's address on the default bridge (`host-gateway`, normally docker0 /
+# 172.17.0.1 -- an RFC1918 address that is NOT routable from the internet). So
+# bind the metrics endpoint to THAT address: the in-stack scraper still reaches
+# it, but the public IP exposes nothing. Fall back to loopback if the bridge
+# address can't be determined (the live-throughput panels go dark, but the box
+# stays clean; the log-based cumulative exporter is unaffected). An operator can
+# force an address with SNOWFLAKE_METRICS_ADDRESS.
+resolve_metrics_address() {
+    if [ -n "${SNOWFLAKE_METRICS_ADDRESS:-}" ]; then
+        printf '%s' "$SNOWFLAKE_METRICS_ADDRESS"; return
+    fi
+    # Address of Docker's default bridge in the host netns = what
+    # host.docker.internal (host-gateway) resolves to for the scrape.
+    for _ifc in "${SNOWFLAKE_BRIDGE_IFACE:-docker0}" docker0; do
+        _a=$(ip -4 -o addr show "$_ifc" 2>/dev/null | awk '{print $4}' | cut -d/ -f1 | head -n1)
+        [ -n "${_a:-}" ] && { printf '%s' "$_a"; return; }
+    done
+    printf '127.0.0.1'
+}
 METRICS_ARGS=""
 if [ "${SNOWFLAKE_METRICS:-true}" = "true" ]; then
-    METRICS_ARGS="-metrics -metrics-address 0.0.0.0 -metrics-port ${SNOWFLAKE_METRICS_PORT:-9998}"
+    _metrics_addr=$(resolve_metrics_address)
+    echo "[snowflake] metrics bound to ${_metrics_addr}:${SNOWFLAKE_METRICS_PORT:-9998} (not the public IP)"
+    METRICS_ARGS="-metrics -metrics-address ${_metrics_addr} -metrics-port ${SNOWFLAKE_METRICS_PORT:-9998}"
 fi
 
 # Tor-format geoip; without it the proxy errors on start and labels country "".
