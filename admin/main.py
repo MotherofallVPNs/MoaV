@@ -546,7 +546,13 @@ async def dashboard(request: Request, username: str = Depends(verify_auth)):
         for d in (glob.glob("/tmp/certs/live/*/") or glob.glob("/certs/live/*/"))
     )
 
+    # When reverse-proxied under a secret path (MGMT_MODE=secret-path), the web
+    # front strips the prefix and passes it as X-Forwarded-Prefix. The template
+    # prefixes every browser-facing URL (assets, API fetches, downloads) with it
+    # so they resolve under the proxied path. Empty (direct access) = root paths.
+    base_path = request.headers.get("x-forwarded-prefix", "").rstrip("/")
     return templates.TemplateResponse(request, "dashboard.html", {
+        "base_path": base_path,
         "stats": stats,
         "conduit_stats": conduit_stats,
         "services": active_services,

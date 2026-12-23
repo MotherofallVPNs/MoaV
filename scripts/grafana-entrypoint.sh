@@ -38,6 +38,14 @@ echo "[grafana] App title: $APP_TITLE"
 if [ -n "${GRAFANA_SUBDOMAIN:-}" ] && [ -n "${DOMAIN:-}" ]; then
     export GF_SERVER_ROOT_URL="https://${GRAFANA_SUBDOMAIN}.${DOMAIN}:2083/"
     echo "[grafana] Root URL: $GF_SERVER_ROOT_URL"
+elif [ "${MGMT_MODE:-}" = "secret-path" ] && [ -n "${MGMT_SLUG:-}" ]; then
+    # Secret-path web front: Grafana is served under /<slug>/grafana/ by the
+    # mgmt-front. Tell Grafana its base path so it prefixes its own assets/links.
+    _gf_host="${DOMAIN:-${SERVER_IP:-localhost}}"
+    _gf_slug=$(printf '%s' "${MGMT_SLUG}" | tr -cd 'A-Za-z0-9_-')
+    export GF_SERVER_ROOT_URL="https://${_gf_host}:${MGMT_FRONT_PORT:-2053}/${_gf_slug}/grafana/"
+    export GF_SERVER_SERVE_FROM_SUB_PATH="true"
+    echo "[grafana] Root URL (secret-path): $GF_SERVER_ROOT_URL"
 fi
 
 # =============================================================================

@@ -80,6 +80,13 @@ run_bootstrap() {
         return 1
     fi
 
+    # Reconcile the management access model (MGMT_MODE): derive MGMT_BIND and,
+    # in secret-path mode, generate the secret slug once. The URL is surfaced
+    # below (print_mgmt_tunnel_note) so the operator can SAVE it.
+    if [[ "$(apply_mgmt_mode ".env")" == "generated" ]]; then
+        success "Secret management path generated for this install (see the URL below)."
+    fi
+
     # Only build if the bootstrap image doesn't exist yet
     if ! docker image inspect moav-bootstrap >/dev/null 2>&1; then
         info "Building bootstrap container (first time, may take a few minutes)..."

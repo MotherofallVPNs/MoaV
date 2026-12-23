@@ -733,6 +733,10 @@ disabled_compose_services() {
     [[ "$(get_env_val "ENABLE_SLIPSTREAM" "$env_file" "false")" == "true" ]] || out+=("slipstream")
     [[ "$(get_env_val "ENABLE_DNSTT"      "$env_file" "true")"  == "true" ]] || out+=("dnstt")
     [[ "$(get_env_val "ENABLE_MASTERDNS"  "$env_file" "true")"  == "true" ]] || out+=("masterdns")
+    # The secret-path web front only exists in that mode; its compose profiles
+    # (admin/monitoring/all) are the same as the dashboards it fronts, so in
+    # loopback/public mode it would otherwise start and bind a public port.
+    [[ "$(resolve_mgmt_mode "$env_file")" == "secret-path" ]] || out+=("mgmt-front")
     echo "${out[*]}"
 }
 
@@ -1987,6 +1991,7 @@ status_json() {
     done <<< "$all_services"
 
     local domain admin_url="null" grafana_url="null" running admin_port grafana_port
+    local mgmt_mode mgmt_admin_url="null" mgmt_grafana_url="null"
     domain=$(get_env_val "DOMAIN" "$SCRIPT_DIR/.env" "")
     admin_port=$(get_env_val "PORT_ADMIN" "$SCRIPT_DIR/.env" "9443")
     grafana_port=$(get_env_val "PORT_GRAFANA" "$SCRIPT_DIR/.env" "9444")
@@ -1997,11 +2002,24 @@ status_json() {
         echo "$running" | grep -q "admin"   && admin_url=$(json_str "$(get_admin_url)")
         echo "$running" | grep -q "grafana" && grafana_url=$(json_str "$(get_grafana_url)")
     fi
+    # New in secret-path mode: the reachable public URL behind the web front.
+    # admin_url/grafana_url (the loopback service addresses) stay as-is so the
+    # existing contract is unchanged; consumers read these new fields to learn
+    # the secret-path URL. Empty host (domainless) still yields a usable URL.
+    mgmt_mode=$(resolve_mgmt_mode "$SCRIPT_DIR/.env")
+    if [[ "$mgmt_mode" == "secret-path" ]]; then
+        local _a _g
+        _a=$(get_mgmt_admin_url "$SCRIPT_DIR/.env"); [[ -n "$_a" ]] && mgmt_admin_url=$(json_str "$_a")
+        _g=$(get_mgmt_grafana_url "$SCRIPT_DIR/.env"); [[ -n "$_g" ]] && mgmt_grafana_url=$(json_str "$_g")
+    fi
 
     printf '{\n'
     printf '  "version": %s,\n' "$(json_str "$VERSION")"
     printf '  "admin_url": %s,\n' "$admin_url"
     printf '  "grafana_url": %s,\n' "$grafana_url"
+    printf '  "mgmt_mode": %s,\n' "$(json_str "$mgmt_mode")"
+    printf '  "mgmt_admin_url": %s,\n' "$mgmt_admin_url"
+    printf '  "mgmt_grafana_url": %s,\n' "$mgmt_grafana_url"
     printf '  "admin_port": %s,\n' "$admin_port"
     printf '  "grafana_port": %s,\n' "$grafana_port"
     printf '  "default_profiles": %s,\n' "$(json_str_array $(get_default_profiles))"
@@ -2047,19 +2065,38 @@ cmd_status() {
     # Show admin and grafana URLs if running
     local running=$(get_running_services)
     local show_urls=0
-    if echo "$running" | grep -q "admin"; then
-        [[ $show_urls -eq 0 ]] && echo ""
-        echo -e "  ${CYAN}Admin Dashboard:${NC} $(get_admin_url)"
-        show_urls=1
-    fi
-    if echo "$running" | grep -q "grafana"; then
-        [[ $show_urls -eq 0 ]] && echo ""
-        echo -e "  ${CYAN}Grafana:${NC}         $(get_grafana_url)"
-        local grafana_cdn=$(get_grafana_cdn_url)
-        if [[ -n "$grafana_cdn" ]]; then
-            echo -e "  ${CYAN}Grafana (CDN):${NC}   $grafana_cdn"
+    local mgmt_mode=$(resolve_mgmt_mode .env)
+    if [[ "$mgmt_mode" == "secret-path" ]]; then
+        # Secret-path mode: the reachable address is the saved secret-path URL,
+        # not the loopback service address. Print it so operators can retrieve it.
+        local mgmt_admin=$(get_mgmt_admin_url .env)
+        local mgmt_grafana=$(get_mgmt_grafana_url .env)
+        if [[ -n "$mgmt_admin" ]] && echo "$running" | grep -q "admin"; then
+            [[ $show_urls -eq 0 ]] && echo ""
+            echo -e "  ${CYAN}Admin Dashboard:${NC} $mgmt_admin"
+            echo -e "  ${DIM}(secret-path URL — treat like a password; rotate: moav mgmt-url rotate)${NC}"
+            show_urls=1
         fi
-        show_urls=1
+        if [[ -n "$mgmt_grafana" ]] && echo "$running" | grep -q "grafana"; then
+            [[ $show_urls -eq 0 ]] && echo ""
+            echo -e "  ${CYAN}Grafana:${NC}         $mgmt_grafana"
+            show_urls=1
+        fi
+    else
+        if echo "$running" | grep -q "admin"; then
+            [[ $show_urls -eq 0 ]] && echo ""
+            echo -e "  ${CYAN}Admin Dashboard:${NC} $(get_admin_url)"
+            show_urls=1
+        fi
+        if echo "$running" | grep -q "grafana"; then
+            [[ $show_urls -eq 0 ]] && echo ""
+            echo -e "  ${CYAN}Grafana:${NC}         $(get_grafana_url)"
+            local grafana_cdn=$(get_grafana_cdn_url)
+            if [[ -n "$grafana_cdn" ]]; then
+                echo -e "  ${CYAN}Grafana (CDN):${NC}   $grafana_cdn"
+            fi
+            show_urls=1
+        fi
     fi
 
 
@@ -2071,6 +2108,69 @@ cmd_status() {
     fi
     echo ""
     echo -e "  ${CYAN}Commands:${NC} moav logs [service] | moav stop | moav restart | moav version"
+}
+
+# `moav mgmt-url [rotate]` — show, or regenerate, the secret-path management URL.
+cmd_mgmt_url() {
+    local env_file="$SCRIPT_DIR/.env"
+    local sub="${1:-}"
+    local mode
+    mode=$(resolve_mgmt_mode "$env_file")
+
+    case "$sub" in
+        ""|show|--json)
+            if [[ "$sub" == "--json" ]]; then
+                printf '{\n'
+                printf '  "mgmt_mode": %s,\n' "$(json_str "$mode")"
+                printf '  "admin_url": %s,\n' "$(json_str "$(get_mgmt_admin_url "$env_file")")"
+                printf '  "grafana_url": %s\n' "$(json_str "$(get_mgmt_grafana_url "$env_file")")"
+                printf '}\n'
+                return 0
+            fi
+            if [[ "$mode" != "secret-path" ]]; then
+                info "Management access mode: ${WHITE}${mode}${NC} (no secret-path URL)."
+                echo -e "  ${DIM}Set MGMT_MODE=secret-path in .env and run 'moav apply' for a web-front URL.${NC}"
+                print_mgmt_tunnel_note
+                return 0
+            fi
+            local admin_url grafana_url
+            admin_url=$(get_mgmt_admin_url "$env_file")
+            grafana_url=$(get_mgmt_grafana_url "$env_file")
+            if [[ -z "$admin_url" ]]; then
+                warn "MGMT_SLUG is not set yet — run 'moav mgmt-url rotate' or 'moav apply'."
+                return 1
+            fi
+            echo ""
+            echo -e "  ${YELLOW}★ Management access${NC} (secret-path mode — treat these URLs like a password):"
+            echo -e "    ${CYAN}admin:${NC}   $admin_url"
+            [[ -n "$grafana_url" ]] && echo -e "    ${CYAN}grafana:${NC} $grafana_url"
+            echo ""
+            echo -e "  ${DIM}Every other path serves the decoy site. Rotate: moav mgmt-url rotate${NC}"
+            ;;
+        rotate)
+            if [[ "$mode" != "secret-path" ]]; then
+                error "Rotation only applies in secret-path mode (current: $mode)."
+                echo -e "  ${DIM}Set MGMT_MODE=secret-path in .env and run 'moav apply' first.${NC}"
+                return 1
+            fi
+            local new_slug
+            new_slug=$(mgmt_generate_slug)
+            update_env_var "$env_file" "MGMT_SLUG" "$new_slug"
+            success "New secret path generated."
+            # Recreate the services that embed the slug: the web front (nginx
+            # config) and Grafana (root_url / serve_from_sub_path). The admin
+            # panel learns the prefix from a header, so it needs no recreate.
+            info "Recreating the web front and Grafana with the new path..."
+            docker compose --profile all up -d --force-recreate mgmt-front grafana >/dev/null 2>&1 \
+                || warn "Could not recreate services automatically — run 'moav apply'."
+            echo ""
+            cmd_mgmt_url show
+            ;;
+        *)
+            error "Usage: moav mgmt-url [show|rotate|--json]"
+            return 1
+            ;;
+    esac
 }
 
 cmd_logs() {
