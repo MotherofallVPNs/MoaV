@@ -45,9 +45,9 @@ check() {
 
 U=alice
 check reality-v4  "$(singbox_reality_link "$U" "$SERVER_IP")" \
-  "vless://${USER_UUID}@203.0.113.9:443?encryption=none&flow=xtls-rprx-vision&security=reality&sni=www.cloudflare.com&fp=random&pbk=PUBKEYbase64xyz&sid=a1b2c3d4&type=tcp#MoaV-vpn-Reality-alice"
+  "vless://${USER_UUID}@203.0.113.9:443?encryption=none&flow=xtls-rprx-vision&security=reality&sni=www.cloudflare.com&fp=chrome&pbk=PUBKEYbase64xyz&sid=a1b2c3d4&type=tcp#MoaV-vpn-Reality-alice"
 check reality-v6  "$(singbox_reality_link "${U}-IPv6" "[${SERVER_IPV6}]")" \
-  "vless://${USER_UUID}@[2001:db8::1]:443?encryption=none&flow=xtls-rprx-vision&security=reality&sni=www.cloudflare.com&fp=random&pbk=PUBKEYbase64xyz&sid=a1b2c3d4&type=tcp#MoaV-vpn-Reality-alice-IPv6"
+  "vless://${USER_UUID}@[2001:db8::1]:443?encryption=none&flow=xtls-rprx-vision&security=reality&sni=www.cloudflare.com&fp=chrome&pbk=PUBKEYbase64xyz&sid=a1b2c3d4&type=tcp#MoaV-vpn-Reality-alice-IPv6"
 check trojan-v4   "$(singbox_trojan_link "$U" "$SERVER_IP")" \
   "trojan://s3cr3t-pass@203.0.113.9:8443?security=tls&sni=vpn.example.com&type=tcp#MoaV-vpn-Trojan-alice"
 check trojan-v6   "$(singbox_trojan_link "${U}-IPv6" "[${SERVER_IPV6}]")" \
@@ -60,6 +60,16 @@ check hy2-v4      "$(singbox_hysteria2_link "$U" "$SERVER_IP")" \
   "hysteria2://s3cr3t-pass@203.0.113.9:443?sni=vpn.example.com&obfs=salamander&obfs-password=obfs-pw#MoaV-vpn-Hysteria2-alice"
 check hy2-v6      "$(singbox_hysteria2_link "${U}-IPv6" "[${SERVER_IPV6}]")" \
   "hysteria2://s3cr3t-pass@[2001:db8::1]:443?sni=vpn.example.com&obfs=salamander&obfs-password=obfs-pw#MoaV-vpn-Hysteria2-alice-IPv6"
+
+# Port hopping OFF (default): no mport, existing links byte-identical (above).
+check hy2-hop-off "$(HYSTERIA2_PORT_HOPPING=false singbox_hysteria2_link "$U" "$SERVER_IP")" \
+  "hysteria2://s3cr3t-pass@203.0.113.9:443?sni=vpn.example.com&obfs=salamander&obfs-password=obfs-pw#MoaV-vpn-Hysteria2-alice"
+# Port hopping ON: &mport=RANGE appended, base :443 preserved.
+check hy2-hop-on  "$(HYSTERIA2_PORT_HOPPING=true HYSTERIA2_PORT_HOP_RANGE=20000-20050 singbox_hysteria2_link "$U" "$SERVER_IP")" \
+  "hysteria2://s3cr3t-pass@203.0.113.9:443?sni=vpn.example.com&obfs=salamander&obfs-password=obfs-pw&mport=20000-20050#MoaV-vpn-Hysteria2-alice"
+# ON but no range set -> no mport (never emit a broken param).
+check hy2-hop-norange "$(HYSTERIA2_PORT_HOPPING=true HYSTERIA2_PORT_HOP_RANGE='' singbox_hysteria2_link "$U" "$SERVER_IP")" \
+  "hysteria2://s3cr3t-pass@203.0.113.9:443?sni=vpn.example.com&obfs=salamander&obfs-password=obfs-pw#MoaV-vpn-Hysteria2-alice"
 check cdn         "$(singbox_cdn_link "$U")" \
   "vless://${USER_UUID}@cdn.example.net:443?security=tls&type=ws&path=/moav&sni=cdn.example.net&host=cdn.example.net&fp=random&alpn=http/1.1#MoaV-vpn-CDN-alice"
 

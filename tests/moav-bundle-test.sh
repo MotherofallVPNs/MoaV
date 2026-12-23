@@ -37,7 +37,7 @@ export ENABLE_CDN=true CDN_ADDRESS="cdn.example.com" CDN_TRANSPORT=httpupgrade C
 url=$(moav_bundle_link "alice" "203.0.113.9")
 has "$url" "moav://a3fcdcc0-5751-4b76-b45c-e38d8f0693ed@203.0.113.9?" "starts with uuid@host"
 has "$url" "pbk=RmVQ0abc%2BDef%2FGhi%3D"       "reality pbk is percent-encoded"
-has "$url" "p=reality,443,sni=update.example.com,flow=xtls-rprx-vision" "reality record"
+has "$url" "p=reality,443,sni=update.example.com,flow=xtls-rprx-vision,fp=chrome" "reality record (fp=chrome)"
 has "$url" "p=vless-xhttp,2096,sni=dl.google.com,fp=chrome" "xhttp record"
 has "$url" "p=vless-httpupgrade,443,host=cdn.example.com" "CDN httpupgrade record"
 has "$url" "p=trojan,8443"  "trojan record"
