@@ -1,0 +1,188 @@
+{
+ "MotherofallVPNs/MoaV": {
+  "days": {
+   "2026-12-04": {
+    "count": 13,
+    "uniques": 12
+   },
+   "2026-12-05": {
+    "count": 38,
+    "uniques": 24
+   },
+   "2026-12-06": {
+    "count": 10,
+    "uniques": 8
+   },
+   "2026-12-07": {
+    "count": 3,
+    "uniques": 3
+   },
+   "2026-12-08": {
+    "count": 18,
+    "uniques": 13
+   },
+   "2026-12-09": {
+    "count": 32,
+    "uniques": 14
+   },
+   "2026-12-10": {
+    "count": 25,
+    "uniques": 13
+   },
+   "2026-12-11": {
+    "count": 21,
+    "uniques": 11
+   },
+   "2026-12-12": {
+    "count": 7,
+    "uniques": 6
+   },
+   "2026-12-13": {
+    "count": 14,
+    "uniques": 8
+   },
+   "2026-12-14": {
+    "count": 13,
+    "uniques": 11
+   },
+   "2026-12-15": {
+    "count": 19,
+    "uniques": 13
+   },
+   "2026-12-16": {
+    "count": 9,
+    "uniques": 8
+   },
+   "2026-12-17": {
+    "count": 9,
+    "uniques": 8
+   },
+   "2026-12-18": {
+    "count": 25,
+    "uniques": 13
+   },
+   "2026-12-19": {
+    "count": 37,
+    "uniques": 8
+   },
+   "2026-12-20": {
+    "count": 67,
+    "uniques": 9
+   },
+   "2026-12-21": {
+    "count": 20,
+    "uniques": 12
+   },
+   "2026-12-22": {
+    "count": 7,
+    "uniques": 6
+   },
+   "2026-12-23": {
+    "count": 43,
+    "uniques": 13
+   },
+   "2026-12-24": {
+    "count": 13,
+    "uniques": 9
+   }
+  },
+  "updated": "2026-12-26T11:05:35Z",
+  "window_days": 14,
+  "window_uniques": 122
+ },
+ "MotherofallVPNs/moav-client": {
+  "days": {
+   "2026-12-04": {
+    "count": 1,
+    "uniques": 1
+   },
+   "2026-12-05": {
+    "count": 1,
+    "uniques": 1
+   },
+   "2026-12-06": {
+    "count": 0,
+    "uniques": 0
+   },
+   "2026-12-07": {
+    "count": 3,
+    "uniques": 1
+   },
+   "2026-12-08": {
+    "count": 11,
+    "uniques": 7
+   },
+   "2026-12-09": {
+    "count": 0,
+    "uniques": 0
+   },
+   "2026-12-10": {
+    "count": 35,
+    "uniques": 4
+   },
+   "2026-12-11": {
+    "count": 1,
+    "uniques": 1
+   },
+   "2026-12-12": {
+    "count": 0,
+    "uniques": 0
+   },
+   "2026-12-13": {
+    "count": 1,
+    "uniques": 1
+   },
+   "2026-12-14": {
+    "count": 1,
+    "uniques": 1
+   },
+   "2026-12-15": {
+    "count": 2,
+    "uniques": 1
+   },
+   "2026-12-16": {
+    "count": 1,
+    "uniques": 1
+   },
+   "2026-12-17": {
+    "count": 0,
+    "uniques": 0
+   },
+   "2026-12-18": {
+    "count": 0,
+    "uniques": 0
+   },
+   "2026-12-19": {
+    "count": 0,
+    "uniques": 0
+   },
+   "2026-12-20": {
+    "count": 9,
+    "uniques": 3
+   },
+   "2026-12-21": {
+    "count": 5,
+    "uniques": 1
+   },
+   "2026-12-22": {
+    "count": 3,
+    "uniques": 1
+   },
+   "2026-12-23": {
+    "count": 1,
+    "uniques": 1
+   },
+   "2026-12-24": {
+    "count": 3,
+    "uniques": 3
+   },
+   "2026-12-25": {
+    "count": 1,
+    "uniques": 1
+   }
+  },
+  "updated": "2026-12-26T11:05:36Z",
+  "window_days": 14,
+  "window_uniques": 13
+ }
+}
