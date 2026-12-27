@@ -44,6 +44,7 @@ assert_chain XHTTP_REALITY_TARGET      REALITY_TARGET   "dl.google.com:443"
 assert_chain CDN_ADDRESS               CDN_DOMAIN       ""
 assert_chain CDN_SNI                   DOMAIN           ""
 assert_chain CONDUIT_MAX_COMMON_CLIENTS CONDUIT_MAX_CLIENTS "100"
+assert_chain DOMAIN                    SERVER_IP        "localhost"
 
 # --- regression: the XHTTP->REALITY chain must stay wired at every site --------
 for f in scripts/bootstrap.sh scripts/lib/xray.sh docker-compose.yml; do
@@ -57,7 +58,7 @@ done
 # --- coverage guard: every nested ${A:-${B:-...}} in the source must be a known
 # --- chain above, so a new one can't ship untested. -------------------------
 # bash 3.2 compatible (no mapfile): read via a while loop.
-known='XHTTP_REALITY_TARGET|CDN_ADDRESS|CDN_SNI|CONDUIT_MAX_COMMON_CLIENTS'
+known='XHTTP_REALITY_TARGET|CDN_ADDRESS|CDN_SNI|CONDUIT_MAX_COMMON_CLIENTS|DOMAIN'
 uncovered=""
 while IFS= read -r v; do
     [[ -n "$v" ]] || continue
