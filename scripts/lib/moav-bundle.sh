@@ -44,7 +44,10 @@ moav_bundle_link() {
     # Per-protocol records, gated by the same ENABLE_* flags + ports as the
     # per-protocol .txt builders, so the moav:// bundle matches the legacy URIs.
     if [[ "${ENABLE_REALITY:-true}" == "true" ]]; then
-        precords+=("p=reality,443,sni=$(_moav_urlencode "${REALITY_TARGET_HOST:-}"),flow=xtls-rprx-vision")
+        # fp=chrome overrides the shared default for the REALITY leg: chrome is the
+        # blend-in uTLS fingerprint and the only one that guarantees REALITY's
+        # X25519MLKEM768 PQ handshake. Matches the standalone Reality/XHTTP links.
+        precords+=("p=reality,443,sni=$(_moav_urlencode "${REALITY_TARGET_HOST:-}"),flow=xtls-rprx-vision,fp=chrome")
     fi
     if [[ "${ENABLE_XHTTP:-true}" == "true" ]]; then
         local _xt="${XHTTP_REALITY_TARGET:-${REALITY_TARGET:-dl.google.com:443}}"

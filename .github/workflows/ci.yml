@@ -50,6 +50,10 @@ jobs:
         run: bash tests/singbox-links-test.sh
       - name: moav:// bundle emitter golden test
         run: bash tests/moav-bundle-test.sh
+      - name: REALITY vetted pool + target verifier
+        run: bash tests/reality-targets-test.sh
+      - name: Hysteria2 port-hop DNAT (skips without Docker)
+        run: bash tests/porthop-dnat-test.sh
       - name: peer-IP allocator unit test
         run: bash tests/net-alloc-test.sh
       - name: strict-mode regression test
