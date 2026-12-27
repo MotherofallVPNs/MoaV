@@ -18,6 +18,7 @@ set -eu
 # non-interactive shell outright even with `|| true`. dash has no pipefail.
 # Probe in a subshell, then enable only if supported (same pattern as the other
 # nginx entrypoints).
+# shellcheck disable=SC3040  # probed first, enabled only where the shell has it
 if ( set -o pipefail 2>/dev/null ); then set -o pipefail; fi
 
 echo "[mgmt-front] Starting secret-path management web front"

@@ -18,7 +18,7 @@ lib/migrate.sh SC2155 12
 lib/nettune.sh SC2034 1
 lib/service.sh SC2034 1
 lib/service.sh SC2046 1
-lib/service.sh SC2155 38
+lib/service.sh SC2155 35
 lib/update.sh SC2064 3
 lib/update.sh SC2155 1
 lib/users.sh SC2027 24

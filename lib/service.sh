@@ -1153,7 +1153,8 @@ start_services() {
         # Show Grafana URL if monitoring was started
         if echo "$profiles" | grep -qE "monitoring|all"; then
             echo -e "  ${CYAN}Grafana:${NC}         $(get_grafana_url)"
-            local grafana_cdn=$(get_grafana_cdn_url)
+            local grafana_cdn
+            grafana_cdn=$(get_grafana_cdn_url) || true
             if [[ -n "$grafana_cdn" ]]; then
                 echo -e "  ${CYAN}Grafana (CDN):${NC}   $grafana_cdn"
             fi
@@ -1633,7 +1634,8 @@ cmd_start() {
     # Show Grafana URL if monitoring was started
     if echo "$profiles" | grep -qE "monitoring|all"; then
         echo -e "  ${CYAN}Grafana:${NC}         $(get_grafana_url)"
-        local grafana_cdn=$(get_grafana_cdn_url)
+        local grafana_cdn
+        grafana_cdn=$(get_grafana_cdn_url) || true
         if [[ -n "$grafana_cdn" ]]; then
             echo -e "  ${CYAN}Grafana (CDN):${NC}   $grafana_cdn"
         fi
@@ -2065,12 +2067,15 @@ cmd_status() {
     # Show admin and grafana URLs if running
     local running=$(get_running_services)
     local show_urls=0
-    local mgmt_mode=$(resolve_mgmt_mode .env)
+    local mgmt_mode
+    mgmt_mode=$(resolve_mgmt_mode .env) || true
     if [[ "$mgmt_mode" == "secret-path" ]]; then
         # Secret-path mode: the reachable address is the saved secret-path URL,
         # not the loopback service address. Print it so operators can retrieve it.
-        local mgmt_admin=$(get_mgmt_admin_url .env)
-        local mgmt_grafana=$(get_mgmt_grafana_url .env)
+        local mgmt_admin
+        mgmt_admin=$(get_mgmt_admin_url .env) || true
+        local mgmt_grafana
+        mgmt_grafana=$(get_mgmt_grafana_url .env) || true
         if [[ -n "$mgmt_admin" ]] && echo "$running" | grep -q "admin"; then
             [[ $show_urls -eq 0 ]] && echo ""
             echo -e "  ${CYAN}Admin Dashboard:${NC} $mgmt_admin"
@@ -2091,7 +2096,8 @@ cmd_status() {
         if echo "$running" | grep -q "grafana"; then
             [[ $show_urls -eq 0 ]] && echo ""
             echo -e "  ${CYAN}Grafana:${NC}         $(get_grafana_url)"
-            local grafana_cdn=$(get_grafana_cdn_url)
+            local grafana_cdn
+            grafana_cdn=$(get_grafana_cdn_url) || true
             if [[ -n "$grafana_cdn" ]]; then
                 echo -e "  ${CYAN}Grafana (CDN):${NC}   $grafana_cdn"
             fi
