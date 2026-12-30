@@ -18,12 +18,12 @@ get_running_services() {
 show_versions() {
     local singbox_ver wstunnel_ver conduit_ver snowflake_ver slipstream_ver telemt_ver
     local trusttunnel_ver trusttunnel_client_ver awgtools_ver xray_ver dnstt_ver
-    singbox_ver=$(get_component_version "SINGBOX_VERSION" "1.14.6")
+    singbox_ver=$(get_component_version "SINGBOX_VERSION" "1.14.12")
     wstunnel_ver=$(get_component_version "WSTUNNEL_VERSION" "11.1.0")
     conduit_ver=$(get_component_version "CONDUIT_VERSION" "2.1.0")
     snowflake_ver=$(get_component_version "SNOWFLAKE_VERSION" "latest")
-    slipstream_ver=$(get_component_version "SLIPSTREAM_VERSION" "2026.04.22.1")
-    telemt_ver=$(get_component_version "TELEMT_VERSION" "3.5.17")
+    slipstream_ver=$(get_component_version "SLIPSTREAM_VERSION" "2026.12.24.1")
+    telemt_ver=$(get_component_version "TELEMT_VERSION" "3.5.18")
     trusttunnel_ver=$(get_component_version "TRUSTTUNNEL_VERSION" "")
     trusttunnel_client_ver=$(get_component_version "TRUSTTUNNEL_CLIENT_VERSION" "")
     awgtools_ver=$(get_component_version "AWGTOOLS_VERSION" "")
@@ -1942,7 +1942,7 @@ cmd_status() {
 
     # Simple header without clearing terminal
     local singbox_ver wstunnel_ver conduit_ver branch
-    singbox_ver=$(get_component_version "SINGBOX_VERSION" "1.14.6")
+    singbox_ver=$(get_component_version "SINGBOX_VERSION" "1.14.12")
     wstunnel_ver=$(get_component_version "WSTUNNEL_VERSION" "11.1.0")
     conduit_ver=$(get_component_version "CONDUIT_VERSION" "2.1.0")
     branch=$(git -C "$SCRIPT_DIR" rev-parse --abbrev-ref HEAD 2>/dev/null || echo "")
