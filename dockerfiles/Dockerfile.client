@@ -42,7 +42,7 @@ RUN --mount=type=cache,target=/go/pkg/mod \
 FROM debian:bookworm-slim AS slipstream-builder
 
 ARG TARGETARCH
-ARG SLIPSTREAM_VERSION=2026.04.22.1
+ARG SLIPSTREAM_VERSION=2026.12.24.1
 
 RUN apt-get update && apt-get install -y --no-install-recommends wget ca-certificates && \
     rm -rf /var/lib/apt/lists/*
@@ -55,8 +55,8 @@ RUN set -eu; \
     BASE="https://github.com/net2share/slipstream-rust-build/releases/download/v${SLIPSTREAM_VERSION}"; \
     wget -qO /usr/local/bin/slipstream-client "${BASE}/${ASSET}"; \
     case "${SLIPSTREAM_VERSION}/${ASSET}" in \
-      2026.04.22.1/slipstream-client-linux-amd64) EXPECTED=45b83b84aed77edbce749fbf7a8ebf13df8a521424e51c51c1358084b46635f4 ;; \
-      2026.04.22.1/slipstream-client-linux-arm64) EXPECTED=a042b907afa54df1e106407ef3f0922b7316e61ec6980b310b52b5631fad8e9b ;; \
+      2026.12.24.1/slipstream-client-linux-amd64) EXPECTED=6bd3437e7b2bb8c722e4c2414f4246b271b508a6be449ece3ba38c1880d96dbb ;; \
+      2026.12.24.1/slipstream-client-linux-arm64) EXPECTED=61a7c2d3dc7a0555f3065700e6c29f28593b87b1241d2033091ddfa6b0e90de5 ;; \
       *) wget -qO /tmp/SHA256SUMS "${BASE}/SHA256SUMS"; \
          EXPECTED="$(awk -v a="${ASSET}" '$2 == a || $2 == "*" a {print $1; exit}' /tmp/SHA256SUMS)"; \
          rm -f /tmp/SHA256SUMS ;; \
@@ -96,7 +96,7 @@ FROM alpine:3.24
 ARG TARGETARCH
 
 # Versions - read from .env via docker-compose build args, with fallback defaults
-ARG SINGBOX_VERSION=1.14.6
+ARG SINGBOX_VERSION=1.14.12
 ARG XRAY_VERSION=26.11.9
 ARG WSTUNNEL_VERSION=11.1.0
 ARG TRUSTTUNNEL_VERSION=1.3.1

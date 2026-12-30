@@ -12,7 +12,7 @@ FROM debian:bookworm-slim
 ARG TARGETARCH
 
 # Version - read from .env via docker-compose build args, with fallback default
-ARG SLIPSTREAM_VERSION=2026.04.22.1
+ARG SLIPSTREAM_VERSION=2026.12.24.1
 
 # Install runtime dependencies
 RUN apt-get update && apt-get install -y --no-install-recommends \
@@ -38,8 +38,8 @@ RUN set -eu; \
     echo "Downloading slipstream-server v${SLIPSTREAM_VERSION} for ${ARCH}..."; \
     wget -qO /usr/local/bin/slipstream-server "${BASE}/${ASSET}"; \
     case "${SLIPSTREAM_VERSION}/${ASSET}" in \
-      2026.04.22.1/slipstream-server-linux-amd64) EXPECTED=5f5dbbecd4737a0eddbfe8fb2bbb0d13226b34f9f49bf8893666d245a8337738 ;; \
-      2026.04.22.1/slipstream-server-linux-arm64) EXPECTED=7c8071067c335b8503f9626fbda2cdf5f728b9b84254b8634eea0185d58ee411 ;; \
+      2026.12.24.1/slipstream-server-linux-amd64) EXPECTED=ee1812559eed8fbd722eb1fff6150c636560c0a532aad8df782b9e6c8d3a1505 ;; \
+      2026.12.24.1/slipstream-server-linux-arm64) EXPECTED=08e23bdda860351c466d37dd856d12140d53796ff38f2d54e3f015d75f63348b ;; \
       *) wget -qO /tmp/SHA256SUMS "${BASE}/SHA256SUMS"; \
          EXPECTED="$(awk -v a="${ASSET}" '$2 == a || $2 == "*" a {print $1; exit}' /tmp/SHA256SUMS)"; \
          rm -f /tmp/SHA256SUMS ;; \
