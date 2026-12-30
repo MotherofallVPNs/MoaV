@@ -2,3 +2,5 @@
 # Checked by dockerfiles/fetch-verified.sh; see docs/devdocs/CHECKSUMS.md
 6d7cbf3324c48bc122cd246845cb0ae682fa32145e80c8bc37f3a6f6047e97a3  0.61.1/cadvisor-v0.61.1-linux-amd64
 da34d792f8fc91668b296a8e47c0b4588f52a9016c808024f7943b48186b7769  0.61.1/cadvisor-v0.61.1-linux-arm64
+3c955ab8eb96acd1bb047feaa1c59481e140c027520b718e2a7c9610e308263f  0.62.0/cadvisor-v0.62.0-linux-amd64
+65c30edce4f7fc32679636b2cff654bc424439031fbf45a3e75faca9c37111f5  0.62.0/cadvisor-v0.62.0-linux-arm64
