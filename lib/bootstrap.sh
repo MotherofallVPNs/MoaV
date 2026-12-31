@@ -197,7 +197,7 @@ cmd_domainless() {
     echo -e "  ${YELLOW}Will be disabled:${NC}"
     echo "    • Trojan, Hysteria2, CDN VLESS (need TLS certificates)"
     echo "    • TrustTunnel"
-    echo "    • DNS tunnels (dnstt, Slipstream, MasterDNS, XDNS)"
+    echo "    • DNS tunnels (dnstt, MasterDNS, XDNS)"
     echo ""
     echo -e "  ${GREEN}Will remain available:${NC}"
     echo "    • Reality (VLESS) — uses dl.google.com for TLS camouflage"
@@ -234,7 +234,7 @@ cmd_domainless() {
     # Disable cert-needing protocols. TROJAN..TRUSTTUNNEL must match
     # bootstrap.sh:41-46; XDNS is added to keep dns-router off port 53 in
     # domainless mode (direct-mode XDNS can be re-enabled manually).
-    for var in ENABLE_TROJAN ENABLE_ANYTLS ENABLE_HYSTERIA2 ENABLE_DNSTT ENABLE_SLIPSTREAM ENABLE_MASTERDNS ENABLE_XDNS ENABLE_TRUSTTUNNEL; do
+    for var in ENABLE_TROJAN ENABLE_ANYTLS ENABLE_HYSTERIA2 ENABLE_DNSTT ENABLE_MASTERDNS ENABLE_XDNS ENABLE_TRUSTTUNNEL; do
         update_env_var ".env" "$var" "false"
     done
 

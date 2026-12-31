@@ -583,10 +583,9 @@ check_prerequisites() {
                     printf "  %-6s %-12s %-20s %-18s %s\n" "────" "────" "─────" "────" "───────"
                     printf "  %-6s %-12s %-20s %-18s %s\n" "A" "@" "$detected_ip" "DNS only (gray)" "Reality, Trojan, Hysteria2, XHTTP, WG"
                     echo ""
-                    echo -e "  ${WHITE}For DNS Tunnels (dnstt, Slipstream, MasterDNS, XDNS):${NC}"
+                    echo -e "  ${WHITE}For DNS Tunnels (dnstt, MasterDNS, XDNS):${NC}"
                     printf "  %-6s %-12s %-20s %-18s %s\n" "A" "dns" "$detected_ip" "DNS only (gray)" "NS delegation target"
                     printf "  %-6s %-12s %-20s %-18s %s\n" "NS" "t" "dns.$input_domain" "-" "dnstt"
-                    printf "  %-6s %-12s %-20s %-18s %s\n" "NS" "s" "dns.$input_domain" "-" "Slipstream"
                     printf "  %-6s %-12s %-20s %-18s %s\n" "NS" "m" "dns.$input_domain" "-" "MasterDNS"
                     printf "  %-6s %-12s %-20s %-18s %s\n" "NS" "x" "dns.$input_domain" "-" "XDNS"
                     echo ""
@@ -621,7 +620,7 @@ check_prerequisites() {
                     echo -e "  ${YELLOW}Services that require a domain (will be disabled):${NC}"
                     echo "    • Trojan, AnyTLS, Hysteria2, CDN VLESS (need TLS certificates)"
                     echo "    • TrustTunnel"
-                    echo "    • DNS tunnels (dnstt, Slipstream, MasterDNS, XDNS)"
+                    echo "    • DNS tunnels (dnstt, MasterDNS, XDNS)"
                     echo ""
                     echo -e "  ${GREEN}Services that work without a domain:${NC}"
                     echo "    • Reality (VLESS) — uses dl.google.com for TLS camouflage"
@@ -638,11 +637,11 @@ check_prerequisites() {
                     if confirm "Continue with domainless mode?" "y"; then
                         domainless_mode=true
                         # Disable cert-needing protocols. The TROJAN/HYSTERIA2/DNSTT/
-                        # SLIPSTREAM/MASTERDNS/TRUSTTUNNEL set must match bootstrap.sh:
-                        # 41-46. XDNS is added here so dns-router (in the dnstunnel
-                        # profile) doesn't fight systemd-resolved for port 53 with
-                        # nothing to route; direct-mode XDNS can be re-enabled manually.
-                        for var in ENABLE_TROJAN ENABLE_ANYTLS ENABLE_HYSTERIA2 ENABLE_DNSTT ENABLE_SLIPSTREAM ENABLE_MASTERDNS ENABLE_XDNS ENABLE_TRUSTTUNNEL; do
+                        # MASTERDNS/TRUSTTUNNEL set must match bootstrap.sh's
+                        # domain_required list. XDNS is added here so dns-router (in the
+                        # dnstunnel profile) doesn't fight systemd-resolved for port 53
+                        # with nothing to route; direct-mode XDNS can be re-enabled manually.
+                        for var in ENABLE_TROJAN ENABLE_ANYTLS ENABLE_HYSTERIA2 ENABLE_DNSTT ENABLE_MASTERDNS ENABLE_XDNS ENABLE_TRUSTTUNNEL; do
                             update_env_var ".env" "$var" "false"
                         done
                         # Derive DEFAULT_PROFILES from the mutated ENABLE_* set (issue #106).
@@ -973,6 +972,7 @@ main() {
             check_component_versions
             check_source_rebuilds "${2:-}"
             migrate_dns_tunnel_state
+            cleanup_removed_slipstream
             check_env_additions
             check_config_template_changes "${2:-}"
             print_post_update_apply_steps

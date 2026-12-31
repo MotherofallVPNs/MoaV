@@ -304,6 +304,8 @@ cmd_apply() {
     fi
     # Heal a checkout an earlier update wrote owner-only, before build and start.
     repair_checkout_perms
+    # Retire a Slipstream install (removed in 2.6.0) if `moav update` did not.
+    cleanup_removed_slipstream
 
     local profiles="" templates="" setup_jobs="" recreate="" base=""
     if $full; then

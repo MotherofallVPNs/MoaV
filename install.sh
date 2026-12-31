@@ -385,7 +385,7 @@ ni_configure_env() {
     if [[ -z "$effective_domain" ]]; then
         # Same set moav.sh disables in domainless mode (needs a certificate or
         # NS delegation); an explicit ENABLE_x=true for one of these is overridden.
-        for k in ENABLE_TROJAN ENABLE_ANYTLS ENABLE_HYSTERIA2 ENABLE_DNSTT ENABLE_SLIPSTREAM ENABLE_MASTERDNS ENABLE_XDNS ENABLE_TRUSTTUNNEL; do
+        for k in ENABLE_TROJAN ENABLE_ANYTLS ENABLE_HYSTERIA2 ENABLE_DNSTT ENABLE_MASTERDNS ENABLE_XDNS ENABLE_TRUSTTUNNEL; do
             [[ "${!k:-}" == "true" ]] && warn "$k=true needs a domain; disabled (domainless mode)"
             ni_env_set "$env_file" "$k" "false"
         done

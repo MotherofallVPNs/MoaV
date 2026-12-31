@@ -261,6 +261,7 @@ cmd_update() {
         repair_checkout_perms
         check_component_versions
         migrate_dns_tunnel_state
+        cleanup_removed_slipstream
         check_env_additions
         print_post_update_apply_steps
         apply_after_update
@@ -293,6 +294,7 @@ cmd_update() {
         repair_checkout_perms
         check_component_versions
         migrate_dns_tunnel_state
+        cleanup_removed_slipstream
         check_env_additions
         print_post_update_apply_steps
         apply_after_update
@@ -324,7 +326,6 @@ check_component_versions() {
         "SNOWFLAKE_VERSION"
         "TRUSTTUNNEL_VERSION"
         "TRUSTTUNNEL_CLIENT_VERSION"
-        "SLIPSTREAM_VERSION"
         "TELEMT_VERSION"
         "XRAY_VERSION"
         "DNSTT_VERSION"
@@ -366,7 +367,6 @@ check_component_versions() {
                         services_to_rebuild+=("trusttunnel")
                     fi
                     ;;
-                SLIPSTREAM_VERSION) services_to_rebuild+=("slipstream") ;;
                 TELEMT_VERSION) services_to_rebuild+=("telemt") ;;
                 XRAY_VERSION) services_to_rebuild+=("xray") ;;
                 DNSTT_VERSION) services_to_rebuild+=("dnstt") ;;
@@ -496,7 +496,7 @@ check_source_rebuilds() {
     # were bind-mounted, which is true of the grafana entrypoint and of nothing
     # in exporters/. Grafana, prometheus and the bootstrap image stay out: those
     # are upstream images or bind-mounted config.
-    local valid=" dns-router dnstt slipstream gooserelay lantern masterdns sing-box xray telemt trusttunnel wireguard amneziawg wstunnel snowflake psiphon-conduit client admin snowflake-exporter singbox-exporter telemt-exporter xray-exporter wireguard-exporter amneziawg-exporter mahsanet-exporter lantern-exporter "
+    local valid=" dns-router dnstt gooserelay lantern masterdns sing-box xray telemt trusttunnel wireguard amneziawg wstunnel snowflake psiphon-conduit client admin snowflake-exporter singbox-exporter telemt-exporter xray-exporter wireguard-exporter amneziawg-exporter mahsanet-exporter lantern-exporter "
 
     local queued="" f svc
     while IFS= read -r f; do
@@ -751,23 +751,23 @@ prune_dangling_images() {
 # Check for new variables in .env.example that are missing from .env
 # Preserve DNS tunnel state before check_env_additions.
 #
-# v1.7.5 flipped DNS tunnel defaults (ENABLE_DNSTT/SLIPSTREAM: false→true, ENABLE_XDNS: true→false).
-# v1.7.9+ re-enabled XDNS by default (ENABLE_XDNS: false→true) — all 4 tunnels now default on.
+# v1.7.5 flipped DNS tunnel defaults (ENABLE_DNSTT: false→true, ENABLE_XDNS: true→false).
+# v1.7.9+ re-enabled XDNS by default (ENABLE_XDNS: false→true) — all tunnels now default on.
 # If a pre-1.7.5 user's .env is missing any of these vars (sparse config), check_env_additions
 # would append the new defaults, putting their .env in a state that conflicts with their currently
 # running tunnel. This migration writes explicit values first — derived from what's actually
-# running — so check_env_additions sees all three vars present and skips them.
+# running — so check_env_additions sees both vars present and skips them.
+# (Slipstream was removed in 2.6.0, so it is no longer pinned here — see cleanup_removed_slipstream.)
 migrate_dns_tunnel_state() {
     local env_file="$SCRIPT_DIR/.env"
     [[ ! -f "$env_file" ]] && return 0
 
-    local has_xdns has_dnstt has_slip
+    local has_xdns has_dnstt
     grep -q '^ENABLE_XDNS='       "$env_file" && has_xdns=true  || has_xdns=false
     grep -q '^ENABLE_DNSTT='      "$env_file" && has_dnstt=true || has_dnstt=false
-    grep -q '^ENABLE_SLIPSTREAM=' "$env_file" && has_slip=true  || has_slip=false
 
-    # All three present = user already has explicit config. Leave alone.
-    if $has_xdns && $has_dnstt && $has_slip; then
+    # Both present = user already has explicit config. Leave alone.
+    if $has_xdns && $has_dnstt; then
         return 0
     fi
 
@@ -776,7 +776,7 @@ migrate_dns_tunnel_state() {
     # Detect current tunnel state from running containers (authoritative over .env)
     local running
     running=$(docker compose ps --services --filter "status=running" 2>/dev/null || echo "")
-    local xdns_active=false dnstt_active=false slip_active=false
+    local xdns_active=false dnstt_active=false
 
     # xray serves both XHTTP and XDNS. XDNS is only "active" if enable flag is true
     # (or flag is missing, which in pre-1.7.5 defaulted to true).
@@ -791,10 +791,9 @@ migrate_dns_tunnel_state() {
         fi
     fi
     echo "$running" | grep -qw dnstt      && dnstt_active=true
-    echo "$running" | grep -qw slipstream && slip_active=true
 
     # Nothing detected running → fall back to pre-1.7.5 defaults (XDNS on, others off)
-    if ! $xdns_active && ! $dnstt_active && ! $slip_active; then
+    if ! $xdns_active && ! $dnstt_active; then
         xdns_active=true
     fi
 
@@ -807,10 +806,6 @@ migrate_dns_tunnel_state() {
         $dnstt_active && v=true || v=false
         update_env_var "$env_file" "ENABLE_DNSTT" "$v"
     fi
-    if ! $has_slip; then
-        $slip_active && v=true || v=false
-        update_env_var "$env_file" "ENABLE_SLIPSTREAM" "$v"
-    fi
 
     # Pin port assignments if missing. All tunnels now go through dns-router on PORT_DNS=53.
     # PORT_XDNS is xray's secondary host port (not port 53 — dns-router owns that).
@@ -818,11 +813,57 @@ migrate_dns_tunnel_state() {
         update_env_var "$env_file" "PORT_XDNS" "5356"
     fi
     if ! grep -q '^PORT_DNS=' "$env_file"; then
-        { $dnstt_active || $slip_active || $xdns_active; } && v=53 || v=5353
+        { $dnstt_active || $xdns_active; } && v=53 || v=5353
         update_env_var "$env_file" "PORT_DNS" "$v"
     fi
 
-    echo "  Preserved: ENABLE_XDNS=$xdns_active, ENABLE_DNSTT=$dnstt_active, ENABLE_SLIPSTREAM=$slip_active"
+    echo "  Preserved: ENABLE_XDNS=$xdns_active, ENABLE_DNSTT=$dnstt_active"
+}
+
+# Slipstream was removed in 2.6.0 (upstream slipstream-rust archived). On an
+# install that still carries it, retire the leftovers safely and tell the
+# operator once. Never fails the update, and never touches anything that isn't
+# Slipstream's — in particular not the shared moav_state volume.
+cleanup_removed_slipstream() {
+    local env_file="$SCRIPT_DIR/.env"
+    local marker="$SCRIPT_DIR/.moav_slipstream_removed"
+    local had_env=false had_container=false had_image=false
+
+    if [[ -f "$env_file" ]] && grep -qE '^[[:space:]]*(ENABLE_SLIPSTREAM|SLIPSTREAM_)' "$env_file"; then
+        had_env=true
+    fi
+
+    if command -v docker >/dev/null 2>&1; then
+        # The service used container_name: moav-slipstream and no dedicated
+        # volume (it shared moav_state), so there is nothing else to remove.
+        if docker ps -a --format '{{.Names}}' 2>/dev/null | grep -qx 'moav-slipstream'; then
+            had_container=true
+            docker rm -f moav-slipstream >/dev/null 2>&1 || true
+        fi
+        local img
+        for img in moav-slipstream moav_slipstream; do
+            if docker image ls --format '{{.Repository}}' 2>/dev/null | grep -qx "$img"; then
+                had_image=true
+                docker image rm -f "$img" >/dev/null 2>&1 || true
+            fi
+        done
+    fi
+
+    # Only announce when this install actually carried Slipstream, and only once.
+    if { $had_env || $had_container || $had_image; } && [[ ! -f "$marker" ]]; then
+        echo ""
+        warn "Slipstream has been removed from MoaV in this release (upstream project archived)."
+        $had_container && info "  Removed the retired slipstream container (moav-slipstream)."
+        $had_image && info "  Removed the retired slipstream image."
+        if $had_env; then
+            echo "  Your .env still has ENABLE_SLIPSTREAM / SLIPSTREAM_* — these are now ignored and left"
+            echo "  untouched; you can delete those lines."
+        fi
+        echo "  Use MasterDNS (ENABLE_MASTERDNS=true) or dnstt (ENABLE_DNSTT=true) for DNS tunnelling,"
+        echo "  then: moav regenerate-users"
+        touch "$marker" 2>/dev/null || true
+    fi
+    return 0
 }
 
 check_env_additions() {

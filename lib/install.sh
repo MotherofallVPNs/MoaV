@@ -261,12 +261,6 @@ do_uninstall() {
             echo "  - configs/dnstt/*"
         fi
 
-        # Remove generated Slipstream files
-        if [[ -f "$SCRIPT_DIR/configs/slipstream/cert.pem" ]]; then
-            _wrm -f "$SCRIPT_DIR/configs/slipstream/cert.pem"
-            echo "  - configs/slipstream/*"
-        fi
-
         # Remove generated WireGuard files
         if [[ -f "$SCRIPT_DIR/configs/wireguard/wg0.conf" ]] || [[ -d "$SCRIPT_DIR/configs/wireguard/wg_confs" ]]; then
             _wrm -f "$SCRIPT_DIR/configs/wireguard/wg0.conf"

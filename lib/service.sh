@@ -16,13 +16,12 @@ get_running_services() {
 }
 
 show_versions() {
-    local singbox_ver wstunnel_ver conduit_ver snowflake_ver slipstream_ver telemt_ver
+    local singbox_ver wstunnel_ver conduit_ver snowflake_ver telemt_ver
     local trusttunnel_ver trusttunnel_client_ver awgtools_ver xray_ver dnstt_ver
     singbox_ver=$(get_component_version "SINGBOX_VERSION" "1.14.6")
     wstunnel_ver=$(get_component_version "WSTUNNEL_VERSION" "11.1.0")
     conduit_ver=$(get_component_version "CONDUIT_VERSION" "2.1.0")
     snowflake_ver=$(get_component_version "SNOWFLAKE_VERSION" "latest")
-    slipstream_ver=$(get_component_version "SLIPSTREAM_VERSION" "2026.04.22.1")
     telemt_ver=$(get_component_version "TELEMT_VERSION" "3.5.17")
     trusttunnel_ver=$(get_component_version "TRUSTTUNNEL_VERSION" "")
     trusttunnel_client_ver=$(get_component_version "TRUSTTUNNEL_CLIENT_VERSION" "")
@@ -47,7 +46,6 @@ show_versions() {
     printf "  ${CYAN}│${NC} %-16s ${CYAN}│${NC} ${GREEN}%-14s${NC} ${CYAN}│${NC} %-40s ${CYAN}│${NC}\n" "conduit" "$conduit_ver" "github.com/Psiphon-Inc/conduit"
     printf "  ${CYAN}│${NC} %-16s ${CYAN}│${NC} ${GREEN}%-14s${NC} ${CYAN}│${NC} %-40s ${CYAN}│${NC}\n" "snowflake" "$snowflake_ver" "torproject.org (built from src)"
     printf "  ${CYAN}│${NC} %-16s ${CYAN}│${NC} ${GREEN}%-14s${NC} ${CYAN}│${NC} %-40s ${CYAN}│${NC}\n" "dnstt" "$dnstt_ver" "bamsoftware.com (built from src)"
-    printf "  ${CYAN}│${NC} %-16s ${CYAN}│${NC} ${GREEN}%-14s${NC} ${CYAN}│${NC} %-40s ${CYAN}│${NC}\n" "slipstream" "$slipstream_ver" "github.com/Mygod/slipstream-rust"
     printf "  ${CYAN}│${NC} %-16s ${CYAN}│${NC} ${GREEN}%-14s${NC} ${CYAN}│${NC} %-40s ${CYAN}│${NC}\n" "telemt" "$telemt_ver" "github.com/telemt/telemt"
     printf "  ${CYAN}│${NC} %-16s ${CYAN}│${NC} ${GREEN}%-14s${NC} ${CYAN}│${NC} %-40s ${CYAN}│${NC}\n" "xray-core" "$xray_ver" "github.com/XTLS/Xray-core"
     printf "  ${CYAN}│${NC} %-16s ${CYAN}│${NC} ${DIM}%-14s${NC} ${CYAN}│${NC} %-40s ${CYAN}│${NC}\n" "wireguard" "alpine" "wireguard-tools package"
@@ -146,9 +144,7 @@ show_status() {
             disabled_services["decoy"]=1
         fi
         [[ "$enable_wireguard" != "true" ]] && disabled_services["wireguard"]=1 && disabled_services["wstunnel"]=1
-        local enable_slipstream=$(get_env_val "ENABLE_SLIPSTREAM" "$env_file" "false")
         [[ "$enable_dnstt" != "true" ]] && disabled_services["dnstt"]=1
-        [[ "$enable_slipstream" != "true" ]] && disabled_services["slipstream"]=1
         [[ "$(get_env_val "ENABLE_MASTERDNS" "$env_file" "true")" != "true" ]] && disabled_services["masterdns"]=1
         [[ "$(dns_tunnel_enabled "$env_file")" != "true" ]] && disabled_services["dns-router"]=1
         [[ "$enable_admin" != "true" ]] && disabled_services["admin"]=1
@@ -380,7 +376,7 @@ select_profiles() {
     fi
 
     if [[ "$dnstunnel_enabled" == "true" ]]; then
-        dnstunnel_line=$(profile_row 4 dnstunnel "DNS tunnels (dnstt/Slipstream/MasterDNS/XDNS)" "$YELLOW")
+        dnstunnel_line=$(profile_row 4 dnstunnel "DNS tunnels (dnstt/MasterDNS/XDNS)" "$YELLOW")
     else
         dnstunnel_line=$(profile_row 4 dnstunnel "DNS tunnels (disabled)" "$DIM")
     fi
@@ -635,7 +631,7 @@ get_default_profiles() {
 # about MoaV's ENABLE_* flags. These helpers are the bridge.
 
 # Does any routed DNS tunnel need dns-router? Mirrors the router entrypoint's
-# check; Slipstream is unrouted, so counting it would crash-loop the router.
+# check over dnstt/MasterDNS/XDNS.
 dns_tunnel_enabled() {
     local env_file="${1:-$SCRIPT_DIR/.env}"
     local _d _m _x
@@ -726,11 +722,10 @@ add_enabled_optin_profiles() {
 }
 
 # Compose services that must not start even though their profile does: the
-# dnstunnel profile bundles dnstt + masterdns + slipstream behind one gate.
+# dnstunnel profile bundles dnstt + masterdns behind one gate.
 disabled_compose_services() {
     local env_file="${1:-$SCRIPT_DIR/.env}"
     local out=()
-    [[ "$(get_env_val "ENABLE_SLIPSTREAM" "$env_file" "false")" == "true" ]] || out+=("slipstream")
     [[ "$(get_env_val "ENABLE_DNSTT"      "$env_file" "true")"  == "true" ]] || out+=("dnstt")
     [[ "$(get_env_val "ENABLE_MASTERDNS"  "$env_file" "true")"  == "true" ]] || out+=("masterdns")
     echo "${out[*]}"
@@ -802,10 +797,6 @@ compose_up_enabled() {
     if [[ -n "$blocked" ]]; then
         warn "Not starting (image held back by a checksum mismatch): $blocked"
         echo -e "  ${DIM}Everything else starts. Why and how to fix: moav doctor checksums${NC}"
-    fi
-    # An upgraded install still has the old Slipstream container, now unrouted.
-    if [[ " $(disabled_compose_services "$env_file") " == *" slipstream "* ]]; then
-        docker compose --profile all rm -sf slipstream >/dev/null 2>&1 || true
     fi
     # shellcheck disable=SC2086
     docker compose $profiles up -d --remove-orphans $up_services
@@ -954,8 +945,8 @@ repair_bundle_perms() {
 repair_state_key_perms() {
     # Ownership too, not just mode: live installs carry keys owned by old
     # per-container uids (999 from the v1 dnstt image on a real server), which
-    # a cap_drop-ALL container root cannot read once 0600. The three keys read
-    # directly by non-root daemons (dnstt/masterdns/slipstream run USER moav)
+    # a cap_drop-ALL container root cannot read once 0600. The keys read
+    # directly by non-root daemons (dnstt/masterdns run USER moav)
     # stay 644 — inside the volume, the mount boundary is the control.
     docker run --rm -v moav_moav_state:/state alpine:3.25 sh -c '
         [ -d /state/keys ] || exit 0
@@ -966,7 +957,7 @@ repair_state_key_perms() {
             chown 0:0 "$f" 2>/dev/null || true
             case "$f" in
                 *.pub|*.pub.hex|*-cert.pem|*.crt|*.csr) chmod 644 "$f"; continue ;;
-                dnstt-server.key.hex|masterdns-encrypt.key|slipstream-key.pem) chmod 644 "$f"; continue ;;
+                dnstt-server.key.hex|masterdns-encrypt.key) chmod 644 "$f"; continue ;;
             esac
             chmod 600 "$f"
         done' 2>/dev/null || true
@@ -1555,7 +1546,7 @@ cmd_start() {
     if [[ -z "$profiles" ]]; then
         error "No service selected"
         echo "Valid profiles: $valid_profiles"
-        echo "Aliases: sing-box/singbox/reality/trojan/hysteria→proxy, wg→wireguard, awg→amneziawg, dns/dnstt/slip→dnstunnel, grafana/prometheus→monitoring"
+        echo "Aliases: sing-box/singbox/reality/trojan/hysteria→proxy, wg→wireguard, awg→amneziawg, dns/dnstt→dnstunnel, grafana/prometheus→monitoring"
         exit 1
     fi
 
@@ -1711,7 +1702,7 @@ resolve_profile() {
             echo "wireguard" ;;
         awg)
             echo "amneziawg" ;;
-        dns|dnstt|slip|slipstream)
+        dns|dnstt)
             echo "dnstunnel" ;;
         tg|mtproxy|telemt)
             echo "telegram" ;;
@@ -1737,7 +1728,6 @@ resolve_service() {
         wg)                           echo "wireguard" ;;
         ws|tunnel)                    echo "wstunnel" ;;
         dns)                          echo "dnstt" ;;
-        slip)                         echo "slipstream" ;;
         mdns|masterdns)               echo "masterdns" ;;
         goose|gooserelay|relay)       echo "gooserelay" ;;
         dns-router|dnsrouter)         echo "dns-router" ;;
@@ -2108,7 +2098,7 @@ cmd_logs() {
                 if is_compose_profile "$1"; then
                     profile_flags="$profile_flags --profile $1"
                 else
-                    # Treat as service name (resolve aliases like slip → slipstream, tg → telemt)
+                    # Treat as service name (resolve aliases like dns → dnstt, tg → telemt)
                     local resolved_svc
                     resolved_svc=$(resolve_service "$1")
                     services_to_log="${services_to_log:+$services_to_log }$resolved_svc"

@@ -176,7 +176,7 @@ add_user() {
     echo "This will add '$username' to all enabled services:"
     echo "  • Proxies — Reality, Trojan, Hysteria2, Shadowsocks-2022, XHTTP, CDN VLESS+WS"
     echo "  • VPN — WireGuard (direct + wstunnel), AmneziaWG, TrustTunnel"
-    echo "  • DNS tunnels — dnstt, Slipstream, MasterDNS, XDNS"
+    echo "  • DNS tunnels — dnstt, MasterDNS, XDNS"
     echo "  • Telegram MTProxy"
     echo "  • GooseRelay (if ENABLE_GOOSERELAY=true)"
     echo "  • Lantern (if ENABLE_LANTERN=true): one lantern-box config, auto-failover across its protocols"
@@ -682,8 +682,6 @@ cmd_regenerate_users() {
     local enable_amneziawg=$(get_env_val "ENABLE_AMNEZIAWG" .env "true")
     local awg_disable_cookies=$(get_env_val "AWG_DISABLE_COOKIES" .env "false")
     local enable_dnstt=$(get_env_val "ENABLE_DNSTT" .env "true")
-    local enable_slipstream=$(get_env_val "ENABLE_SLIPSTREAM" .env "false")
-    local slipstream_subdomain=$(get_env_val "SLIPSTREAM_SUBDOMAIN" .env "s")
     local enable_masterdns=$(get_env_val "ENABLE_MASTERDNS" .env "true")
     local masterdns_subdomain=$(get_env_val "MASTERDNS_SUBDOMAIN" .env "m")
     local masterdns_public_subdomain=$(get_env_val "MASTERDNS_PUBLIC_SUBDOMAIN" .env "")
@@ -750,8 +748,6 @@ cmd_regenerate_users() {
             -e "ENABLE_AMNEZIAWG=${enable_amneziawg:-true}" \
             -e "AWG_DISABLE_COOKIES=${awg_disable_cookies:-false}" \
             -e "ENABLE_DNSTT=${enable_dnstt:-false}" \
-            -e "ENABLE_SLIPSTREAM=${enable_slipstream:-false}" \
-            -e "SLIPSTREAM_SUBDOMAIN=${slipstream_subdomain:-s}" \
             -e "ENABLE_MASTERDNS=${enable_masterdns:-true}" \
             -e "MASTERDNS_SUBDOMAIN=${masterdns_subdomain:-m}" \
             -e "MASTERDNS_PUBLIC_SUBDOMAIN=${masterdns_public_subdomain:-}" \
