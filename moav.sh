@@ -289,6 +289,36 @@ reality_target_resolves() {
     return 1
 }
 
+# Pick a per-install Reality target from the vetted global pool. Randomising the
+# serverName across installs breaks the shared-default fingerprint that lets a
+# censor enumerate a whole fleet from one identified box (weak-link research).
+# Tries a few picks so a target that is NXDOMAIN from this host is skipped.
+pick_reality_target() {
+    local n=${#REALITY_TARGETS_GLOBAL[@]} idx t tries=0
+    [[ "$n" -gt 0 ]] || { echo "www.cloudflare.com:443"; return 0; }
+    while [[ $tries -lt 8 ]]; do
+        idx=$(( RANDOM % n ))
+        t="${REALITY_TARGETS_GLOBAL[$idx]}"
+        if reality_target_resolves "${t%%:*}"; then
+            echo "$t"; return 0
+        fi
+        tries=$((tries + 1))
+    done
+    # None resolved (offline bootstrap?): still avoid a fixed default by
+    # returning a random pool member; validation re-prompts if it stays NXDOMAIN.
+    echo "${REALITY_TARGETS_GLOBAL[$(( RANDOM % n ))]}"
+}
+
+# Set KEY=VALUE in an env file, replacing an existing line or appending.
+reality_env_set() {
+    local env_file="$1" key="$2" value="$3"
+    if grep -qE "^${key}=" "$env_file" 2>/dev/null; then
+        sed -i.bak "s|^${key}=.*|${key}=${value}|" "$env_file" && rm -f "${env_file}.bak"
+    else
+        echo "${key}=${value}" >> "$env_file"
+    fi
+}
+
 show_vetted_reality_targets() {
     echo "  Vetted Reality fallback targets:"
     echo ""
@@ -312,6 +342,27 @@ validate_reality_targets() {
     local enable_reality enable_xhttp
     enable_reality=$(get_env_val "ENABLE_REALITY" "$env_file" "true")
     enable_xhttp=$(get_env_val "ENABLE_XHTTP" "$env_file" "true")
+
+    # Per-install Reality target selection. An empty REALITY_TARGET means "not
+    # chosen yet" (the new default) -- pick a random vetted target once and
+    # persist it, so installs don't all share one serverName. An operator who
+    # pinned a value keeps it; XHTTP_REALITY_TARGET stays empty on purpose
+    # (it inherits REALITY_TARGET at render time).
+    if [[ "$enable_reality" == "true" || "$enable_xhttp" == "true" ]]; then
+        local current_rt picked
+        current_rt=$(get_env_val "REALITY_TARGET" "$env_file" "")
+        if [[ -z "$current_rt" ]]; then
+            picked=$(pick_reality_target)
+            reality_env_set "$env_file" "REALITY_TARGET" "$picked"
+            success "REALITY_TARGET auto-selected for this install: $picked"
+            current_rt="$picked"
+        fi
+        # Align the telemt fake-TLS SNI to the Reality host when unset, so the
+        # box impersonates one coherent site across its TLS-camouflaged ports.
+        if [[ -z "$(get_env_val "TELEMT_TLS_DOMAIN" "$env_file" "")" ]]; then
+            reality_env_set "$env_file" "TELEMT_TLS_DOMAIN" "${current_rt%%:*}"
+        fi
+    fi
 
     local key host_port host default new_target new_host attempt failed=0
     for key in REALITY_TARGET XHTTP_REALITY_TARGET; do
@@ -972,6 +1023,7 @@ main() {
             repair_checkout_perms
             check_component_versions
             check_source_rebuilds "${2:-}"
+            migrate_mgmt_mode
             migrate_dns_tunnel_state
             check_env_additions
             check_config_template_changes "${2:-}"
@@ -1017,6 +1069,10 @@ main() {
         status)
             shift
             cmd_status "$@"
+            ;;
+        mgmt-url)
+            shift
+            cmd_mgmt_url "$@"
             ;;
         logs)
             shift

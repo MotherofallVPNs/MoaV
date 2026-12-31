@@ -48,10 +48,19 @@ done
 
 # Completeness: a fresh copy still carries every var it needs, and sources clean.
 cp "$F" /tmp/moav-env-struct-test
-if bash -c 'set -a; source /tmp/moav-env-struct-test; set +a; [[ -n "$COMPOSE_PROJECT_NAME" && -n "$ENABLE_REALITY" && -n "$REALITY_TARGET" && -n "$SINGBOX_VERSION" ]]'; then
+if bash -c 'set -a; source /tmp/moav-env-struct-test; set +a; [[ -n "$COMPOSE_PROJECT_NAME" && -n "$ENABLE_REALITY" && -n "$SINGBOX_VERSION" ]]'; then
     ok "a fresh copy sources cleanly and carries top + advanced values"
 else
     bad "fresh copy missing values or fails to source"
+fi
+# REALITY_TARGET ships INTENTIONALLY EMPTY now: bootstrap picks a per-install
+# random vetted target (anti-fingerprinting -- no shared default serverName).
+# The key must still be present (so `moav update` doesn't re-append it), just
+# with no value.
+if grep -qE '^REALITY_TARGET=$' "$F"; then
+    ok "REALITY_TARGET ships empty by design (bootstrap auto-selects per install)"
+else
+    bad "REALITY_TARGET is not present-but-empty — it should be '^REALITY_TARGET=\$'"
 fi
 rm -f /tmp/moav-env-struct-test
 

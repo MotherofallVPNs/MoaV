@@ -63,6 +63,12 @@ grep -q "targets: \['host.docker.internal:9998'\]" "$PROM" \
 grep -q '\-metrics' "$ENTRY" \
     && ok "the entrypoint enables -metrics" \
     || bad "the proxy is started without -metrics, so nothing is exposed"
+# network_mode: host means -metrics-address 0.0.0.0 publishes the endpoint on the
+# PUBLIC IP (an unauthenticated informative responder). It must bind the docker
+# bridge gateway / loopback instead, never 0.0.0.0.
+grep -vE '^\s*#' "$ENTRY" | grep -q 'metrics-address 0.0.0.0' \
+    && bad "metrics bind 0.0.0.0 -- leaks /internal/metrics on the public IP (network_mode: host)" \
+    || ok "metrics do not bind 0.0.0.0 (no public-IP leak)"
 grep -q 'geoipdb' "$ENTRY" \
     && ok "the entrypoint passes the geoip db (no country label without it)" \
     || bad "no -geoipdb: connections_total would carry country=\"\" forever"

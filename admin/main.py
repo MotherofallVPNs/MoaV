@@ -26,6 +26,21 @@ import secrets
 
 app = FastAPI(title="MoaV Admin", docs_url=None, redoc_url=None)
 security = HTTPBasic()
+
+
+@app.middleware("http")
+async def _normalize_server_banner(request: Request, call_next):
+    """Anti-fingerprinting: don't advertise 'uvicorn'.
+
+    If an operator opts this panel back onto the public IP (MGMT_BIND=0.0.0.0),
+    a distinctive 'server: uvicorn' banner is a cross-install constant that
+    marks the port as a Python admin service. Present a generic 'nginx' banner
+    so the response blends with the decoy site on :80 instead. (uvicorn's own
+    banner is suppressed with server_header=False where the app is launched.)
+    """
+    response = await call_next(request)
+    response.headers["Server"] = "nginx"
+    return response
 templates = Jinja2Templates(directory="templates")
 
 # Configuration
@@ -531,7 +546,13 @@ async def dashboard(request: Request, username: str = Depends(verify_auth)):
         for d in (glob.glob("/tmp/certs/live/*/") or glob.glob("/certs/live/*/"))
     )
 
+    # When reverse-proxied under a secret path (MGMT_MODE=secret-path), the web
+    # front strips the prefix and passes it as X-Forwarded-Prefix. The template
+    # prefixes every browser-facing URL (assets, API fetches, downloads) with it
+    # so they resolve under the proxied path. Empty (direct access) = root paths.
+    base_path = request.headers.get("x-forwarded-prefix", "").rstrip("/")
     return templates.TemplateResponse(request, "dashboard.html", {
+        "base_path": base_path,
         "stats": stats,
         "conduit_stats": conduit_stats,
         "services": active_services,
@@ -572,8 +593,12 @@ async def api_stats(username: str = Depends(verify_auth)):
 
 @app.get("/api/health")
 async def health():
-    """Health check endpoint (no auth required)"""
-    return {"status": "ok", "timestamp": datetime.utcnow().isoformat()}
+    """Health check endpoint (no auth required).
+
+    Deliberately minimal: no timestamp or build detail that would make this an
+    identifiable MoaV endpoint if the panel is ever exposed publicly.
+    """
+    return {"status": "ok"}
 
 
 @app.get("/favicon.ico", include_in_schema=False)
@@ -1269,4 +1294,7 @@ if __name__ == "__main__":
         port=8443,
         ssl_keyfile=ssl_keyfile,
         ssl_certfile=ssl_certfile,
+        # Don't emit uvicorn's own Server banner; the middleware sets a generic
+        # one instead (anti-fingerprinting -- see _normalize_server_banner).
+        server_header=False,
     )
