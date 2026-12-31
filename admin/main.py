@@ -202,7 +202,6 @@ SERVICE_CONTAINERS = {
     "trusttunnel": "moav-trusttunnel",
     "telemt":      "moav-telemt",
     "dnstt":       "moav-dnstt",
-    "slipstream":  "moav-slipstream",
     "masterdns":   "moav-masterdns",
     "dns-router":  "moav-dns-router",
     "conduit":     "moav-conduit",
@@ -493,7 +492,6 @@ def get_services_status():
         {"name": "telemt",      "ports": "993",           "profile": "telegram"},
         {"name": "dns-router",  "ports": "53/udp",        "profile": "dnstunnel"},
         {"name": "dnstt",       "ports": "via :53",       "profile": "dnstunnel"},
-        {"name": "slipstream",  "ports": "via :53",       "profile": "dnstunnel"},
         {"name": "masterdns",   "ports": "via :53",       "profile": "dnstunnel"},
         {"name": "conduit",     "ports": "dynamic",       "profile": "conduit"},
         {"name": "snowflake",   "ports": "dynamic",       "profile": "snowflake"},
@@ -724,7 +722,6 @@ def list_users():
         # including donated users provisioned with dnstt off. Bundles generated
         # before this shipped gain the file on the next `moav regenerate-users`.
         has_dnstt = (user_dir / "dnstt-server.pub").exists()
-        has_slipstream = (user_dir / "slipstream-cert.pem").exists()
         has_masterdns = (user_dir / "masterdns-client_config.toml").exists()
         has_gooserelay = (user_dir / "gooserelay-client_config.json").exists()
         # One file for all five Lantern protocols (the lantern-box client config
@@ -750,7 +747,6 @@ def list_users():
             "has_xdns": has_xdns,
             "has_telemt": has_telemt,
             "has_dnstt": has_dnstt,
-            "has_slipstream": has_slipstream,
             "has_masterdns": has_masterdns,
             "has_gooserelay": has_gooserelay,
             "has_lantern": has_lantern,

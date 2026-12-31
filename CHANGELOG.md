@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Removed
+- **Slipstream (the DNS tunnel built on Mygod/slipstream-rust) is gone.** The upstream project is archived and no longer maintained, so the transport has been removed end to end: the compose service and its image build (`Dockerfile.slipstream`), the entrypoint and provisioning lib, the `ENABLE_SLIPSTREAM` / `SLIPSTREAM_VERSION` / `SLIPSTREAM_SUBDOMAIN` variables, the CLI/menu/completion/doctor/admin surfaces, the bundle and README generation, the Grafana panels, and the dns-router's handling of the flag. The slot it occupied in the DNS-tunnel routing is left reserved; dnstt, MasterDNS and XDNS are unchanged and still share port 53 exactly as before.
+
+### Action required for operators
+- **Existing installs upgrade cleanly — no manual steps.** A leftover `ENABLE_SLIPSTREAM` / `SLIPSTREAM_*` in your `.env` is now simply ignored and left in place (you may delete those lines). On the next `moav update` (or `moav apply`), MoaV retires the old `moav-slipstream` container and image if present — touching nothing else, in particular not the shared `moav_state` volume — and prints a one-time notice. If you relied on Slipstream, enable **MasterDNS** (`ENABLE_MASTERDNS=true`) or **dnstt** (`ENABLE_DNSTT=true`) for DNS tunnelling, then run `moav regenerate-users`. Regenerated bundles omit Slipstream material; nothing else in a bundle changes.
+
 ## [2.6.0-rc.3] - 2026-12-20
 
 Third Lantern pre-release. It carries everything in 2.6.0-rc.2 and is mostly monitoring and operations. The MahsaNet exporter stops miscounting MahsaServer's new API shape — every config was being filed as `other`, the top-50 table was suppressed by a cardinality cap the account had outgrown, and a short page was read as millions of hand-outs — and gains gauges for how far behind MahsaServer's own checker is. Grafana stars every provisioned dashboard rather than a list frozen in August; Tor's geoip database refreshes on every full apply instead of ageing forever; and `moav apply` starts the opt-in profiles (lantern, gooserelay) an operator enabled after the first bootstrap, instead of handing out configs for a service that is not listening. `moav update` also says what to do next once instead of in seven lines. No breaking config changes; keys, users, and certificates are untouched. `moav update`, then `moav apply`.

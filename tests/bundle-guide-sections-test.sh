@@ -89,7 +89,6 @@ run_case "wireguard"   wireguard    moav-srv-wg.conf
 run_case "amneziawg"   amneziawg    moav-srv-awg.conf
 run_case "masterdns"   masterdns    masterdns-client_config.toml
 run_case "xdns"        xdns         xdns-config.json
-run_case "slipstream"  slipstream   slipstream-cert.pem
 run_case "gooserelay"  gooserelay   gooserelay-client_config.json
 run_case "lantern"     lantern      lantern.json
 # The reported bug: .toml and .json are what actually ship.

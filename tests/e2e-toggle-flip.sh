@@ -50,7 +50,6 @@ TELEMT|telegram-proxy-link.txt|telegram-proxy*|telemt||
 DNSTT|dnstt-server.pub|dnstt*|dns-tunnel||
 MASTERDNS|masterdns-client_config.toml|masterdns*|masterdns||
 XDNS|xdns-config.json|xdns*|xdns||
-SLIPSTREAM|slipstream-cert.pem|slipstream*|slipstream||
 GOOSERELAY|gooserelay-client_config.json|gooserelay*|gooserelay||
 LANTERN|lantern.json|lantern*|lantern||
 '

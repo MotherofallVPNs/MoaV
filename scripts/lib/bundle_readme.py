@@ -145,7 +145,6 @@ if os.environ.get("RB_IS_DEMO_USER", "false") == "true":
 
 # --- placeholder → value map --------------------------------------------------
 xdns_present = os.path.isfile(os.path.join(OUT, "xdns-config.json"))
-slipstream_present = os.path.isfile(os.path.join(OUT, "slipstream-cert.pem"))
 cdn = link("cdn-vless.txt")
 # MasterDNS/GooseRelay embed their canonical client-config artifact (the setup
 # guide lives in this README, not a separate instructions .txt).
@@ -173,7 +172,6 @@ repl = {
     "GENERATED_DATE": os.environ.get("RB_GENERATED_DATE", ""),
     "DNSTT_DOMAIN": os.environ.get("RB_DNSTT_DOMAIN", ""),
     "DNSTT_PUBKEY": os.environ.get("RB_DNSTT_PUBKEY", ""),
-    "SLIPSTREAM_DOMAIN": os.environ.get("RB_SLIPSTREAM_DOMAIN", ""),
 
     "CONFIG_REALITY": val_or(link("reality.txt"), "No Reality config available"),
     "CONFIG_HYSTERIA2": val_or(link("hysteria2.txt"), "No Hysteria2 config available"),
@@ -189,7 +187,6 @@ repl = {
     "CONFIG_WIREGUARD_WSTUNNEL": val_or(conf("wireguard-wstunnel.conf"),
                                         "No WireGuard-wstunnel config available"),
     "CONFIG_AMNEZIAWG": val_or(conf("amneziawg.conf"), "No AmneziaWG config available"),
-    "CONFIG_SLIPSTREAM": "" if slipstream_present else "display:none",
 
     "CONFIG_XDNS": instr("xdns-config.json") if xdns_present else "XDNS not enabled",
     "CONFIG_XDNS_DIRECT": (val_or(instr("xdns-direct-config.json"), "XDNS direct config not available")

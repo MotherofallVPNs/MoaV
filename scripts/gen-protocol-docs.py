@@ -36,6 +36,10 @@ def run():
         with open(path) as f:
             body = f.read()
         for p in protocols:
+            # Tombstoned protocols (status: "removed") are no longer offered, so
+            # the prose is not required to describe them.
+            if p.get("status") == "removed":
+                continue
             if p["seo"] not in body:
                 problems.append(f"{rel}: missing protocol '{p['name']}' (token '{p['seo']}')")
     if problems:

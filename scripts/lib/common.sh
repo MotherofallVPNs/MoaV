@@ -245,8 +245,8 @@ grant_admin_rw() {
 # container without DAC_OVERRIDE cannot read a 0600 file it does not own even
 # as in-container root. The earlier claim that "every state-volume container
 # runs as root" was wrong twice over: root there does not bypass modes, and
-# dnstt/masterdns/slipstream run their daemons as USER moav (uid ~100). Those
-# three read their own key directly, so their key files stay world-readable
+# dnstt/masterdns run their daemons as USER moav (uid ~100). Those
+# daemons read their own key directly, so their key files stay world-readable
 # INSIDE the volume (644) — the volume boundary is the actual control, as it
 # always was — while everything else goes 0600 root.
 secure_state_keys() {
@@ -262,7 +262,7 @@ secure_state_keys() {
             *.pub|*.pub.hex|*-cert.pem|*.crt|*.csr)
                 chmod 644 "$f" 2>/dev/null || true   # public by design
                 continue ;;
-            dnstt-server.key.hex|masterdns-encrypt.key|slipstream-key.pem)
+            dnstt-server.key.hex|masterdns-encrypt.key)
                 chmod 644 "$f" 2>/dev/null || true   # non-root daemon reads it
                 continue ;;
         esac
@@ -334,7 +334,7 @@ apply_donate_mode() {
     # Not donatable: each needs a client-side daemon, a tunnel device or a DNS
     # delegation, which a recipient pasting a share link does not have.
     export ENABLE_WIREGUARD=false ENABLE_AMNEZIAWG=false ENABLE_TRUSTTUNNEL=false \
-           ENABLE_GOOSERELAY=false ENABLE_DNSTT=false ENABLE_SLIPSTREAM=false \
+           ENABLE_GOOSERELAY=false ENABLE_DNSTT=false \
            ENABLE_MASTERDNS=false ENABLE_XDNS=false ENABLE_LANTERN=false
 
     _dm() { [[ "$list" == *" $1 "* ]]; }

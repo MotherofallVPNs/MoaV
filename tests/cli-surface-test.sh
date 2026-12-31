@@ -101,7 +101,7 @@ render=$(
     for spec in "1|proxy|Reality, Trojan, Hysteria2 (v2ray apps)" \
                 "2|wireguard|WireGuard VPN + WebSocket tunnel" \
                 "3|amneziawg|AmneziaWG (obfuscated WireGuard)" \
-                "4|dnstunnel|DNS tunnels (dnstt/Slipstream/MasterDNS/XDNS)" \
+                "4|dnstunnel|DNS tunnels (dnstt/MasterDNS/XDNS)" \
                 "5|trusttunnel|TrustTunnel VPN (HTTP/2 + QUIC)" \
                 "6|xhttp|VLESS+XHTTP+Reality (Xray-core)" \
                 "7|telegram|Telegram MTProxy (fake-TLS)" \
@@ -128,8 +128,8 @@ else
     bad "rows are $widths columns but the border is $border"
 fi
 
-# --- 4. the DNS tunnel label names all four ----------------------------------
-for t in dnstt Slipstream MasterDNS XDNS; do
+# --- 4. the DNS tunnel label names each routed tunnel ------------------------
+for t in dnstt MasterDNS XDNS; do
     grep -q "$t" <<<"$(grep 'dnstunnel_line=.*profile_row' "$ROOT/lib/service.sh")" \
         && ok "dnstunnel label names $t" \
         || bad "dnstunnel label omits $t"

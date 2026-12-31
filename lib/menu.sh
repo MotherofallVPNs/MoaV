@@ -550,12 +550,11 @@ cmd_test() {
     local enable_lantern
     enable_lantern=$(get_env_val "ENABLE_LANTERN" ".env" "false")
 
-    # Run test (mount bundle + dnstt/slipstream outputs)
+    # Run test (mount bundle + dnstt outputs)
     docker run --rm \
         ${tun_flags[@]+"${tun_flags[@]}"} \
         -v "$(pwd)/$bundle_path:/config:ro" \
         -v "$(pwd)/outputs/dnstt:/dnstt:ro" \
-        -v "$(pwd)/outputs/slipstream:/slipstream:ro" \
         -e ENABLE_DEPRECATED_WIREGUARD_OUTBOUND=true \
         -e "ENABLE_LANTERN=${enable_lantern:-false}" \
         moav-client --test $json_flag $verbose_flag
@@ -594,7 +593,7 @@ cmd_client() {
             if [[ -z "$user" ]]; then
                 error "Usage: moav client connect USERNAME [--protocol PROTOCOL]"
                 echo ""
-                echo "Protocols: auto, reality, trojan, hysteria2, wireguard, psiphon, tor, dnstt, slipstream"
+                echo "Protocols: auto, reality, trojan, hysteria2, wireguard, psiphon, tor, dnstt"
                 echo ""
                 echo "Available users:"
                 ls -1 outputs/bundles/ 2>/dev/null || echo "  No users found"
@@ -628,13 +627,12 @@ cmd_client() {
                 compose_build --profile client build client
             fi
 
-            # Run client in foreground (mount bundle + dnstt/slipstream outputs)
+            # Run client in foreground (mount bundle + dnstt outputs)
             docker run --rm -it \
                 -p "$socks_port:1080" \
                 -p "$http_port:8080" \
                 -v "$(pwd)/$bundle_path:/config:ro" \
                 -v "$(pwd)/outputs/dnstt:/dnstt:ro" \
-                -v "$(pwd)/outputs/slipstream:/slipstream:ro" \
                 -e ENABLE_DEPRECATED_WIREGUARD_OUTBOUND=true \
                 moav-client --connect -p "$protocol"
             ;;

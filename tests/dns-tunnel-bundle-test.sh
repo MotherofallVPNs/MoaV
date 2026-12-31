@@ -2,20 +2,22 @@
 # Regression test: every enabled DNS tunnel must reach the user bundle, and a
 # missing key must be loud.
 #
-# Bug: on a real server NO user bundle contained Slipstream or MasterDNS configs
-# -- not just later users, every user including the bootstrap-created ones --
-# while both services were enabled and had been running for a day. The server was
-# serving two last-resort transports to nobody.
+# Bug: on a real server NO user bundle contained MasterDNS configs -- not just
+# later users, every user including the bootstrap-created ones -- while the
+# service was enabled and had been running for a day. The server was serving a
+# last-resort transport to nobody.
 #
-# Cause: `moav user add` runs on the HOST and gated each one on
+# Cause: `moav user add` runs on the HOST and gated it on
 # $STATE_DIR/keys/<key>, but those keys live in the moav_state volume and there is
-# no keys/ directory on the host at all. Both guards were bare `if [[ -f ]]` with
-# no else, so the configs were skipped silently and the command still exited 0.
+# no keys/ directory on the host at all. The guard was a bare `if [[ -f ]]` with
+# no else, so the config was skipped silently and the command still exited 0.
 #
 # dnstt was unaffected because it reads outputs/dnstt/server.pub, which bootstrap
-# publishes to the host bind mount. bootstrap publishes the other two the same way
-# (outputs/slipstream/cert.pem, outputs/masterdns/encrypt_key.txt, both verified
-# byte-identical to the volume originals) -- the host path just never looked there.
+# publishes to the host bind mount. bootstrap publishes MasterDNS the same way
+# (outputs/masterdns/encrypt_key.txt, verified byte-identical to the volume
+# original) -- the host path just never looked there.
+#
+# (Slipstream was removed in 2.6.0; it used to be hydrated the same way.)
 set -uo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -32,10 +34,6 @@ echo "DNS-tunnel bundle completeness tests"
 # hydration calls still showed green.
 code=$(sed 's/[[:space:]]*#.*$//' "$ua")
 
-grep -q 'publish_to_state_keys "outputs/slipstream/cert.pem"' <<<"$code" \
-    && ok "user-add hydrates from the published Slipstream cert" \
-    || bad "no publish_to_state_keys call for outputs/slipstream/cert.pem — host bundles will omit Slipstream"
-
 grep -q 'publish_to_state_keys "outputs/masterdns/encrypt_key.txt"' <<<"$code" \
     && ok "user-add hydrates from the published MasterDNS key" \
     || bad "no publish_to_state_keys call for outputs/masterdns/encrypt_key.txt — host bundles will omit MasterDNS"
@@ -48,25 +46,28 @@ grep -q 'outputs/dnstt/server.pub' <<<"$code" \
     && ok "dnstt still reads its published pubkey (unchanged)" \
     || bad "dnstt's published pubkey read disappeared"
 
+# No Slipstream hydration or enablement must remain on the host path. (A plain
+# `rm -f outputs/slipstream*` cleanup of leftover bundle material is fine.)
+grep -qE 'publish_to_state_keys .*slipstream|ENABLE_SLIPSTREAM|source .*slipstream' <<<"$code" \
+    && bad "user-add still hydrates/enables Slipstream — it was removed in 2.6.0" \
+    || ok "user-add no longer hydrates or enables the removed Slipstream"
+
 # --- a missing key must warn, not skip in silence ---------------------------
-for proto in Slipstream MasterDNS; do
-    if awk -v p="$proto" '
-        $0 ~ ("ENABLE_" toupper(p)) {inblock=1}
-        inblock && /log_warn/ {found=1}
-        inblock && /^fi$/ {inblock=0}
-        END {exit !found}' "$ua"; then
-        ok "$proto logs a warning when enabled but keyless"
-    else
-        bad "$proto still skips silently when its key is missing"
-    fi
-done
+if awk '
+    /ENABLE_MASTERDNS/ {inblock=1}
+    inblock && /log_warn/ {found=1}
+    inblock && /^fi$/ {inblock=0}
+    END {exit !found}' "$ua"; then
+    ok "MasterDNS logs a warning when enabled but keyless"
+else
+    bad "MasterDNS still skips silently when its key is missing"
+fi
 
 # --- exercise the hydration for real ----------------------------------------
 # Simulate a host layout: published files present, state/keys absent.
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
-mkdir -p "$tmp/outputs/slipstream" "$tmp/outputs/masterdns" "$tmp/state"
-printf 'CERTDATA\n' > "$tmp/outputs/slipstream/cert.pem"
+mkdir -p "$tmp/outputs/masterdns" "$tmp/state"
 printf 'KEYDATA\n'  > "$tmp/outputs/masterdns/encrypt_key.txt"
 
 # Extract the helper and run it in isolation, against the simulated tree.
@@ -78,35 +79,29 @@ else
         cd "$tmp" || exit 1
         STATE_DIR="state"
         eval "$helper"
-        publish_to_state_keys "outputs/slipstream/cert.pem"       "slipstream-cert.pem"   && echo "slip-ok"
         publish_to_state_keys "outputs/masterdns/encrypt_key.txt" "masterdns-encrypt.key" && echo "md-ok"
     )
-    [[ "$out" == *slip-ok* && "$out" == *md-ok* ]] \
-        && ok "helper reports success for both protocols" \
+    [[ "$out" == *md-ok* ]] \
+        && ok "helper reports success for MasterDNS" \
         || bad "helper failed: $out"
 
-    [[ -s "$tmp/state/keys/slipstream-cert.pem" ]] \
-        && ok "Slipstream cert landed in state/keys/" \
-        || bad "Slipstream cert was not hydrated"
     [[ -s "$tmp/state/keys/masterdns-encrypt.key" ]] \
         && ok "MasterDNS key landed in state/keys/" \
         || bad "MasterDNS key was not hydrated"
 
-    # Content must survive intact -- these keys go straight into client configs.
-    [[ "$(cat "$tmp/state/keys/slipstream-cert.pem")" == "CERTDATA" ]] \
-        && ok "cert content copied verbatim" || bad "cert content altered"
+    # Content must survive intact -- this key goes straight into client configs.
     [[ "$(cat "$tmp/state/keys/masterdns-encrypt.key")" == "KEYDATA" ]] \
         && ok "key content copied verbatim" || bad "key content altered"
 
     # An existing container-style key must win: the volume copy is canonical, and
     # clobbering it from outputs/ would let a stale publish overwrite live material.
-    printf 'CANONICAL\n' > "$tmp/state/keys/slipstream-cert.pem"
+    printf 'CANONICAL\n' > "$tmp/state/keys/masterdns-encrypt.key"
     (
         cd "$tmp" || exit 1
         STATE_DIR="state"; eval "$helper"
-        publish_to_state_keys "outputs/slipstream/cert.pem" "slipstream-cert.pem"
+        publish_to_state_keys "outputs/masterdns/encrypt_key.txt" "masterdns-encrypt.key"
     ) >/dev/null 2>&1
-    [[ "$(cat "$tmp/state/keys/slipstream-cert.pem")" == "CANONICAL" ]] \
+    [[ "$(cat "$tmp/state/keys/masterdns-encrypt.key")" == "CANONICAL" ]] \
         && ok "an existing key is not overwritten by the published copy" \
         || bad "hydration clobbered an existing key"
 
@@ -115,7 +110,7 @@ else
     # Run the real block from the script rather than a paraphrase of it.
     block=$(sed -n '/^_hydrated=0/,/^unset _hydrated/p' "$ua")
     for state in already-present missing-source; do
-        [[ "$state" == "missing-source" ]] && rm -f "$tmp/state/keys/"* "$tmp/outputs/slipstream/cert.pem"
+        [[ "$state" == "missing-source" ]] && rm -f "$tmp/state/keys/"* "$tmp/outputs/masterdns/encrypt_key.txt"
         got=$(
             cd "$tmp" || exit 1
             set -euo pipefail
@@ -130,7 +125,7 @@ else
             || bad "hydration block aborts under set -e ($state): $got"
     done
     # Restore for the checks below.
-    printf 'CERTDATA\n' > "$tmp/outputs/slipstream/cert.pem"
+    printf 'KEYDATA\n' > "$tmp/outputs/masterdns/encrypt_key.txt"
 
     # Nothing to publish must fail cleanly rather than creating an empty key,
     # which would pass the -s guard downstream and emit a broken config.

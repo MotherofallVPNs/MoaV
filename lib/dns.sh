@@ -36,7 +36,7 @@ port53_conflict_detected() {
 handle_port53_conflict() {
     echo ""
     warn "Port 53 is in use by another process"
-    echo "  DNS tunnels (dnstt/Slipstream/MasterDNS/XDNS) require port 53 to be free."
+    echo "  DNS tunnels (dnstt/MasterDNS/XDNS) require port 53 to be free."
     echo ""
 
     if systemctl is-active --quiet systemd-resolved 2>/dev/null; then
@@ -57,7 +57,7 @@ check_dns_for_dnstunnel() {
     local needs_port53=false
     local env_file="$SCRIPT_DIR/.env"
 
-    # Check if dnstunnel profile is selected AND dnstt/slipstream are enabled
+    # Check if dnstunnel profile is selected AND a DNS tunnel is enabled
     local has_dnstunnel=false
     local has_xhttp=false
     for p in "${SELECTED_PROFILES[@]}"; do
@@ -70,14 +70,13 @@ check_dns_for_dnstunnel() {
     done
 
     local dnstt_enabled=$(get_env_val "ENABLE_DNSTT" "$env_file" "true")
-    local slip_enabled=$(get_env_val "ENABLE_SLIPSTREAM" "$env_file" "false")
     local xdns_enabled=$(get_env_val "ENABLE_XDNS" "$env_file" "true")
     local masterdns_enabled=$(get_env_val "ENABLE_MASTERDNS" "$env_file" "true")
 
     # All DNS tunnels now coexist via dns-router on port 53 — no mutual exclusion needed.
 
     # Determine if port 53 is needed (any tunnel enabled with the dnstunnel profile)
-    if $has_dnstunnel && [[ "$dnstt_enabled" == "true" || "$slip_enabled" == "true" || "$masterdns_enabled" == "true" || "$xdns_enabled" == "true" ]]; then
+    if $has_dnstunnel && [[ "$dnstt_enabled" == "true" || "$masterdns_enabled" == "true" || "$xdns_enabled" == "true" ]]; then
         needs_port53=true
     fi
 
@@ -100,7 +99,7 @@ check_dns_for_dnstunnel() {
 #   - doctor_check_conflicts  (detect runtime anomalies)
 # To add a new DNS tunnel: append its name here + add a case branch in dns_tunnel_field.
 
-DNS_TUNNELS=("xdns" "dnstt" "slipstream" "masterdns")
+DNS_TUNNELS=("xdns" "dnstt" "masterdns")
 
 # Field lookup: dns_tunnel_field <name> <field>
 # Fields: enable_var, port_var, default_port, services, profile, port_group, desc
@@ -126,14 +125,6 @@ dns_tunnel_field() {
         dnstt:port_group)   echo "dns-router" ;;
         dnstt:shared_service) echo "false" ;;
         dnstt:desc)         echo "KCP+Noise DNS tunnel (stable, slow)" ;;
-        slipstream:enable_var)   echo "ENABLE_SLIPSTREAM" ;;
-        slipstream:port_var)     echo "PORT_DNS" ;;
-        slipstream:default_port) echo "53" ;;
-        slipstream:services)     echo "slipstream dns-router" ;;
-        slipstream:profile)      echo "dnstunnel" ;;
-        slipstream:port_group)   echo "dns-router" ;;
-        slipstream:shared_service) echo "false" ;;
-        slipstream:desc)         echo "DEPRECATED, not routed by dns-router; use masterdns or dnstt" ;;
         masterdns:enable_var)    echo "ENABLE_MASTERDNS" ;;
         masterdns:port_var)      echo "PORT_DNS" ;;
         masterdns:default_port)  echo "53" ;;
@@ -228,8 +219,7 @@ cmd_switch_dns() {
             echo ""
             echo "Enable one or more DNS tunnels on port 53. All tunnels share the"
             echo "dns-router group and can run simultaneously — dns-router fans queries"
-            echo "by subdomain suffix (t→dnstt, m→masterdns, x→xdns). Slipstream is"
-            echo "deprecated and no longer routed."
+            echo "by subdomain suffix (t→dnstt, m→masterdns, x→xdns)."
             echo ""
             echo "Available tunnels:"
             for t in "${DNS_TUNNELS[@]}"; do
@@ -266,12 +256,6 @@ cmd_switch_dns() {
 
     print_section "Switch DNS Tunnel → $target"
 
-    for req in "${requested[@]}"; do
-        if [[ "$req" == "slipstream" ]]; then
-            warn "Slipstream is deprecated and no longer routed by dns-router; clients cannot reach it. Use masterdns or dnstt."
-        fi
-    done
-
     # Determine enable/disable lists
     local to_enable=("${requested[@]}")
     local to_disable=()
@@ -307,8 +291,8 @@ cmd_switch_dns() {
     echo ""
 
     # Stop services of disabled tunnels — but only services that aren't also
-    # used by an enabled tunnel (e.g. dns-router stays up if either dnstt or
-    # slipstream is still enabled).
+    # used by an enabled tunnel (e.g. dns-router stays up if any other DNS
+    # tunnel is still enabled).
     local keep_services=""
     for t in "${to_enable[@]}"; do
         keep_services+="$(dns_tunnel_field "$t" services) "
@@ -340,14 +324,13 @@ cmd_switch_dns() {
     fi
 
     # Pre-flight: check state keys exist for tunnels we're enabling.
-    # dnstt needs dnstt-server.key.hex/pub.hex; slipstream needs cert/key PEMs.
+    # dnstt needs dnstt-server.key.hex/pub.hex.
     # Without these, containers crash-loop silently.
     local needs_bootstrap=false
     for t in "${to_enable[@]}"; do
         local key_paths=""
         case "$t" in
             dnstt)      key_paths="/state/keys/dnstt-server.key.hex /state/keys/dnstt-server.pub.hex" ;;
-            slipstream) key_paths="/state/keys/slipstream-cert.pem /state/keys/slipstream-key.pem" ;;
         esac
         [[ -z "$key_paths" ]] && continue
         for p in $key_paths; do
@@ -372,7 +355,7 @@ cmd_switch_dns() {
     fi
 
     # Start target profile(s) — deduplicate since xdns+xhttp share profile,
-    # dnstt+slipstream share dnstunnel
+    # dnstt+masterdns share dnstunnel
     local profiles_unique=""
     for t in "${to_enable[@]}"; do
         local p
@@ -422,7 +405,7 @@ cmd_setup_dns() {
     info "This will:"
     echo "  • Stop and disable systemd-resolved"
     echo "  • Configure direct DNS resolution (1.1.1.1, 8.8.8.8)"
-    echo "  • Free port 53 for DNS tunnels (XDNS, dnstt, Slipstream)"
+    echo "  • Free port 53 for DNS tunnels (XDNS, dnstt, MasterDNS)"
     echo ""
 
     if ! confirm "Continue?" "y"; then
@@ -467,23 +450,20 @@ ${domain}.	1	IN	A	${server_ip}
 ZONEOF
 
     # DNS tunnel nameserver (needed for dnstt/MasterDNS/XDNS)
-    local dnstt_enabled slipstream_enabled masterdns_enabled xdns_enabled
+    local dnstt_enabled masterdns_enabled xdns_enabled
     dnstt_enabled=$(get_env_val "ENABLE_DNSTT" "$env_file" "true")
-    slipstream_enabled=$(get_env_val "ENABLE_SLIPSTREAM" "$env_file" "false")
     masterdns_enabled=$(get_env_val "ENABLE_MASTERDNS" "$env_file" "true")
     xdns_enabled=$(get_env_val "ENABLE_XDNS" "$env_file" "true")
 
     # Always include DNS tunnel records (user can decide which to enable later)
-    local dnstt_sub slip_sub masterdns_sub masterdns_public_sub xdns_sub
+    local dnstt_sub masterdns_sub masterdns_public_sub xdns_sub
     dnstt_sub=$(get_env_val "DNSTT_SUBDOMAIN" "$env_file" "t")
-    slip_sub=$(get_env_val "SLIPSTREAM_SUBDOMAIN" "$env_file" "s")
     masterdns_sub=$(get_env_val "MASTERDNS_SUBDOMAIN" "$env_file" "m")
     masterdns_public_sub=$(get_env_val "MASTERDNS_PUBLIC_SUBDOMAIN" "$env_file" "")
     xdns_sub=$(get_env_val "XDNS_SUBDOMAIN" "$env_file" "x")
 
-    local dnstt_status="enabled" slip_status="enabled" masterdns_status="enabled" xdns_status="disabled"
+    local dnstt_status="enabled" masterdns_status="enabled" xdns_status="disabled"
     [[ "$dnstt_enabled" != "true" ]] && dnstt_status="disabled"
-    [[ "$slipstream_enabled" != "true" ]] && slip_status="disabled"
     [[ "$masterdns_enabled" != "true" ]] && masterdns_status="disabled"
     [[ "$xdns_enabled" == "true" ]] && xdns_status="enabled"
 
@@ -496,8 +476,6 @@ dns.${domain}.	1	IN	A	${server_ip}
 ;; DNS tunnels share port 53 via dns-router (dnstt/MasterDNS/XDNS)
 ;; dnstt KCP+Noise DNS tunnel (currently ${dnstt_status})
 ${dnstt_sub}.${domain}.	1	IN	NS	dns.${domain}.
-;; Slipstream: DEPRECATED, no longer routed by dns-router; record can be removed (currently ${slip_status})
-${slip_sub}.${domain}.	1	IN	NS	dns.${domain}.
 ;; MasterDNS ARQ DNS tunnel — MahsaNG v16 native (currently ${masterdns_status})
 ${masterdns_sub}.${domain}.	1	IN	NS	dns.${domain}.
 ZONEOF

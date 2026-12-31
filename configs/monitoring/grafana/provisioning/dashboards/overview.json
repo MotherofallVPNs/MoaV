@@ -968,7 +968,7 @@
       "targets": [
         {
           "refId": "A",
-          "expr": "sum by (name)(rate(container_cpu_usage_seconds_total{name=~\"moav-(sing-box|xray|wireguard|amneziawg|telemt|trusttunnel|dnstt|masterdns|slipstream|gooserelay|conduit|snowflake)\"}[$__rate_interval]))*100",
+          "expr": "sum by (name)(rate(container_cpu_usage_seconds_total{name=~\"moav-(sing-box|xray|wireguard|amneziawg|telemt|trusttunnel|dnstt|masterdns|gooserelay|conduit|snowflake)\"}[$__rate_interval]))*100",
           "datasource": {
             "type": "prometheus",
             "uid": "prometheus"
@@ -1004,7 +1004,7 @@
       "targets": [
         {
           "refId": "A",
-          "expr": "sum by (name)(container_memory_usage_bytes{name=~\"moav-(sing-box|xray|wireguard|amneziawg|telemt|trusttunnel|dnstt|masterdns|slipstream|gooserelay|conduit|snowflake)\"})",
+          "expr": "sum by (name)(container_memory_usage_bytes{name=~\"moav-(sing-box|xray|wireguard|amneziawg|telemt|trusttunnel|dnstt|masterdns|gooserelay|conduit|snowflake)\"})",
           "datasource": {
             "type": "prometheus",
             "uid": "prometheus"
@@ -1040,7 +1040,7 @@
       "targets": [
         {
           "refId": "A",
-          "expr": "sum by (name)(rate(container_network_receive_bytes_total{name=~\"moav-(sing-box|xray|wireguard|amneziawg|telemt|trusttunnel|dnstt|masterdns|slipstream|gooserelay|conduit)\"}[$__rate_interval]))",
+          "expr": "sum by (name)(rate(container_network_receive_bytes_total{name=~\"moav-(sing-box|xray|wireguard|amneziawg|telemt|trusttunnel|dnstt|masterdns|gooserelay|conduit)\"}[$__rate_interval]))",
           "datasource": {
             "type": "prometheus",
             "uid": "prometheus"
@@ -1049,7 +1049,7 @@
         },
         {
           "refId": "B",
-          "expr": "sum by (name)(rate(container_network_transmit_bytes_total{name=~\"moav-(sing-box|xray|wireguard|amneziawg|telemt|trusttunnel|dnstt|masterdns|slipstream|gooserelay|conduit)\"}[$__rate_interval]))",
+          "expr": "sum by (name)(rate(container_network_transmit_bytes_total{name=~\"moav-(sing-box|xray|wireguard|amneziawg|telemt|trusttunnel|dnstt|masterdns|gooserelay|conduit)\"}[$__rate_interval]))",
           "datasource": {
             "type": "prometheus",
             "uid": "prometheus"

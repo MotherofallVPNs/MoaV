@@ -28,11 +28,11 @@ source "$ROOT/scripts/lib/common.sh" 2>/dev/null || { echo "cannot source common
 # Secrets, deliberately created loose (0644) the way the heredoc writers do.
 for f in reality.env clash-api.env cdn.env amneziawg.env shadowsocks-server.psk \
          wstunnel-path.secret gooserelay-tunnel.key \
-         dnstt-server.key.hex masterdns-encrypt.key slipstream-key.pem; do
+         dnstt-server.key.hex masterdns-encrypt.key; do
     echo "SECRET=x" > "$STATE_DIR/keys/$f"; chmod 644 "$STATE_DIR/keys/$f"
 done
 # Public counterparts must stay readable -- other parties consume them.
-for f in wg-server.pub awg-server.pub dnstt-server.pub.hex slipstream-cert.pem; do
+for f in wg-server.pub awg-server.pub dnstt-server.pub.hex; do
     echo "public" > "$STATE_DIR/keys/$f"; chmod 644 "$STATE_DIR/keys/$f"
 done
 # Already-correct file: must be left alone, and must not be counted as "fixed".
@@ -46,15 +46,15 @@ for f in reality.env clash-api.env cdn.env amneziawg.env shadowsocks-server.psk 
     [[ "$m" == "600" ]] && ok "secret $f -> 0600" || bad "secret $f is $m (expected 600)"
 done
 
-# dnstt/masterdns/slipstream run their daemons as USER moav (uid ~100) and read
-# their own key directly, so those three must stay readable INSIDE the volume:
+# dnstt/masterdns run their daemons as USER moav (uid ~100) and read their own
+# key directly, so those must stay readable INSIDE the volume:
 # 0600 root there means the service silently cannot start (hit live on a v1.9.1
 # upgrade, where the keys were also owned by the old image's uid 999).
-for f in dnstt-server.key.hex masterdns-encrypt.key slipstream-key.pem; do
+for f in dnstt-server.key.hex masterdns-encrypt.key; do
     chmod 600 "$STATE_DIR/keys/$f"
 done
 secure_state_keys "$STATE_DIR/keys" >/dev/null 2>&1
-for f in dnstt-server.key.hex masterdns-encrypt.key slipstream-key.pem; do
+for f in dnstt-server.key.hex masterdns-encrypt.key; do
     m=$(mode "$STATE_DIR/keys/$f")
     [[ "$m" == "644" ]] && ok "non-root-daemon key $f restored to 644" \
                         || bad "$f is $m — its non-root daemon cannot read it and the service dies"
@@ -89,7 +89,7 @@ grep -q 'os.environ.get("CLASH_API_SECRET"' "$ROOT/admin/main.py" \
     && ok "admin app prefers the env var" \
     || bad "admin/main.py does not read CLASH_API_SECRET from env — 0600 file locks it out"
 
-for f in wg-server.pub awg-server.pub dnstt-server.pub.hex slipstream-cert.pem; do
+for f in wg-server.pub awg-server.pub dnstt-server.pub.hex; do
     m=$(mode "$STATE_DIR/keys/$f")
     [[ "$m" == "644" ]] && ok "public $f left readable ($m)" || bad "public $f became $m — consumers need read"
 done

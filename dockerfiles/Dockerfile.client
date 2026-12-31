@@ -2,7 +2,7 @@
 # MoaV Client - Multi-protocol client for testing and connecting
 # =============================================================================
 # Supports: Reality, Trojan, AnyTLS, Hysteria2, XHTTP, WireGuard (via wstunnel),
-#           AmneziaWG, dnstt, Slipstream (deprecated), TrustTunnel, Tor/Snowflake,
+#           AmneziaWG, dnstt, TrustTunnel, Tor/Snowflake,
 #           Lantern (lantern-box, test mode only)
 #
 # Strategy: Download pre-built binaries with proper architecture detection
@@ -41,62 +41,10 @@ RUN --mount=type=cache,target=/go/pkg/mod \
     GOOS=${TARGETOS} GOARCH=${TARGETARCH} CGO_ENABLED=0 go build -o /dnstt-client . || touch /dnstt-client
 
 # =============================================================================
-# Builder stage - download slipstream-client (Rust, glibc-linked)
-# Must run on Debian since the binary requires full glibc (__res_init, _Unwind_*)
-# =============================================================================
-FROM debian:bookworm-slim AS slipstream-builder
-
-ARG TARGETARCH
-ARG SLIPSTREAM_VERSION=2026.04.22.1
-
-RUN apt-get update && apt-get install -y --no-install-recommends wget ca-certificates && \
-    rm -rf /var/lib/apt/lists/*
-
-# SHA256-verified: pinned digests for the default version, else the release's SHA256SUMS.
-RUN set -eu; \
-    ARCH="${TARGETARCH:-amd64}"; \
-    case "${ARCH}" in amd64|arm64) ;; *) echo "Unsupported TARGETARCH=${ARCH}" >&2; exit 1 ;; esac; \
-    ASSET="slipstream-client-linux-${ARCH}"; \
-    BASE="https://github.com/net2share/slipstream-rust-build/releases/download/v${SLIPSTREAM_VERSION}"; \
-    wget -qO /usr/local/bin/slipstream-client "${BASE}/${ASSET}"; \
-    case "${SLIPSTREAM_VERSION}/${ASSET}" in \
-      2026.04.22.1/slipstream-client-linux-amd64) EXPECTED=45b83b84aed77edbce749fbf7a8ebf13df8a521424e51c51c1358084b46635f4 ;; \
-      2026.04.22.1/slipstream-client-linux-arm64) EXPECTED=a042b907afa54df1e106407ef3f0922b7316e61ec6980b310b52b5631fad8e9b ;; \
-      *) wget -qO /tmp/SHA256SUMS "${BASE}/SHA256SUMS"; \
-         EXPECTED="$(awk -v a="${ASSET}" '$2 == a || $2 == "*" a {print $1; exit}' /tmp/SHA256SUMS)"; \
-         rm -f /tmp/SHA256SUMS ;; \
-    esac; \
-    if [ -z "${EXPECTED}" ]; then echo "No SHA256 for ${ASSET} v${SLIPSTREAM_VERSION}" >&2; exit 1; fi; \
-    ACTUAL="$(sha256sum /usr/local/bin/slipstream-client | cut -d' ' -f1)"; \
-    if [ "${EXPECTED}" != "${ACTUAL}" ]; then \
-      echo "SHA256 mismatch for ${ASSET}: expected ${EXPECTED}, got ${ACTUAL}" >&2; exit 1; \
-    fi; \
-    echo "slipstream-client SHA256 OK (${ACTUAL})"; \
-    chmod +x /usr/local/bin/slipstream-client
-
-# Bundle the glibc shared libs the binary needs so it runs on Alpine
-RUN mkdir -p /slipstream-libs && \
-    ldd /usr/local/bin/slipstream-client | grep -oP '/\S+' | \
-    while read lib; do cp "$lib" /slipstream-libs/; done && \
-    cp /lib64/ld-linux-x86-64.so.2 /slipstream-libs/ 2>/dev/null || \
-    cp /lib/ld-linux-aarch64.so.1 /slipstream-libs/ 2>/dev/null || true
-
-# Create a wrapper script that uses the bundled linker
-RUN ARCH="${TARGETARCH:-amd64}" && \
-    if [ "$ARCH" = "arm64" ]; then \
-        LINKER="/slipstream-libs/ld-linux-aarch64.so.1"; \
-    else \
-        LINKER="/slipstream-libs/ld-linux-x86-64.so.2"; \
-    fi && \
-    echo '#!/bin/sh' > /slipstream-wrapper.sh && \
-    echo "exec $LINKER --library-path /slipstream-libs /usr/local/bin/slipstream-client-bin \"\$@\"" >> /slipstream-wrapper.sh && \
-    chmod +x /slipstream-wrapper.sh
-
-# =============================================================================
 # Builder stage - download lantern-box (Go with cgo, glibc-linked)
 # `moav test` drives the bundle's lantern.json with it: sing-box has no samizdat,
-# reflex, algeneva or hysteria2x outbound. The release binary needs glibc, like
-# slipstream-client, so it is fetched on Debian and shipped with its libs.
+# reflex, algeneva or hysteria2x outbound. The release binary needs glibc, so it
+# is fetched on Debian and shipped with its libs.
 # Optional: on a checksum mismatch or a failed download the stage leaves
 # /lantern empty and the client image still builds without it.
 # =============================================================================
@@ -256,14 +204,6 @@ COPY --from=dnstt-builder /dnstt-client /usr/local/bin/dnstt-client
 RUN chmod +x /usr/local/bin/dnstt-client 2>/dev/null && \
     echo "dnstt-client installed" || \
     echo "dnstt-client: not available (optional)"
-
-# slipstream-client: copy from Debian builder (Rust binary needs full glibc)
-# Binary + bundled glibc libs + wrapper script that invokes via the bundled ld-linux
-COPY --from=slipstream-builder /usr/local/bin/slipstream-client /usr/local/bin/slipstream-client-bin
-COPY --from=slipstream-builder /slipstream-libs/ /slipstream-libs/
-COPY --from=slipstream-builder /slipstream-wrapper.sh /usr/local/bin/slipstream-client
-RUN chmod +x /usr/local/bin/slipstream-client /usr/local/bin/slipstream-client-bin && \
-    echo "slipstream-client installed (bundled glibc)"
 
 # lantern-box: copy from its Debian builder (binary + bundled glibc libs + a
 # wrapper that starts it through the bundled linker). The directory is empty

@@ -279,7 +279,6 @@ connects and fetches an exit IP through the tunnel.
 | Live, warn-gated | cdn (operator Cloudflare), xdns (resolver-sensitive) |
 | **Live exit-IP, once per transport** | trusttunnel: an HTTP/2 pass and an HTTP/3 pass, each with the other transport firewalled off (the client switches transport on its own otherwise). Either one failing is a `fail`. Without `/dev/net/tun` it degrades to a port-reachability pass |
 | Live if binary present, else warn | dnstt |
-| Expected `skip` (deprecated) | slipstream: off by default since 2026-11-23 and no longer routed by dns-router, so e2e bundles carry no Slipstream config. Do not re-enable it in e2e; the test is removed with the service in a later release. |
 
 > **`skip` is not a pass, and it is not a failure either.** dnstt sat at `skip`
 > for months after its per-user instruction file was retired — the test globbed
@@ -420,8 +419,8 @@ XHTTP generated and flipped, every other row of the table seeded as a file.
   disabled protocol is stopped, and the configs of the stand-alone services
   (xray, WireGuard, AmneziaWG, telemt, TrustTunnel, the DNS tunnels, Lantern),
   which bootstrap leaves as they are when the protocol is off. CDN keeps its own
-  step (new users only). Slipstream and GooseRelay are off in every e2e `.env`,
-  so their rows never run.
+  step (new users only). GooseRelay is off in every e2e `.env`, so its row
+  never runs.
 - **wstunnel**: TLS handshake on the wss port only — no tunnel traffic.
 - **telemt**: handshake-level by design (no headless MTProto client).
 

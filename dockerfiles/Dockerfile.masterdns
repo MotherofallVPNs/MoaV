@@ -1,12 +1,11 @@
 # =============================================================================
 # MoaV MasterDNS - DNS tunnel server (MahsaNG v16 component)
 # =============================================================================
-# MasterDnsVPN is an advanced DNS tunnel optimized beyond dnstt/Slipstream:
+# MasterDnsVPN is an advanced DNS tunnel optimized beyond dnstt:
 # low-overhead ARQ, resolver load-balancing, packet-loss stability.
 # Bundled in MahsaNG v16 (MasterDNS v2026.05.10).
 #
-# Uses pre-built Go binaries from masterking32/MasterDnsVPN releases
-# (same approach as Dockerfile.slipstream).
+# Uses pre-built Go binaries from masterking32/MasterDnsVPN releases.
 # =============================================================================
 
 FROM debian:bookworm-slim

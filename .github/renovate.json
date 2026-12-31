@@ -150,21 +150,6 @@
         "/^dockerfiles/Dockerfile\\.[^/]+$/"
       ],
       "matchStrings": [
-        "(?:^|[\\s{])SLIPSTREAM_VERSION(?:=|:-)(?<currentValue>[^\\s}\"\\']+)"
-      ],
-      "datasourceTemplate": "github-releases",
-      "depNameTemplate": "net2share/slipstream-rust-build",
-      "extractVersionTemplate": "^v(?<version>.+)$",
-      "versioningTemplate": "loose"
-    },
-    {
-      "customType": "regex",
-      "managerFilePatterns": [
-        "/^\\.env\\.example$/",
-        "/^docker-compose\\.yml$/",
-        "/^dockerfiles/Dockerfile\\.[^/]+$/"
-      ],
-      "matchStrings": [
         "(?:^|[\\s{])TELEMT_VERSION(?:=|:-)(?<currentValue>[^\\s}\"\\']+)"
       ],
       "datasourceTemplate": "github-releases",
@@ -344,7 +329,6 @@
         "https://www.bamsoftware.com/git/dnstt.git",
         "kianmhz/GooseRelayVPN",
         "masterking32/MasterDnsVPN",
-        "net2share/slipstream-rust-build",
         "telemt/telemt",
         "thetorproject/snowflake-proxy"
       ],

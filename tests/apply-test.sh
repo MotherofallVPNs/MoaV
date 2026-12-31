@@ -36,7 +36,6 @@ SERVER_IPV6=disabled
 DEFAULT_PROFILES="proxy xhttp telegram"
 ENABLE_XDNS=false
 ENABLE_DNSTT=false
-ENABLE_SLIPSTREAM=false
 EOF
 echo '{}' > "$APP/configs/demo.json.template"
 ( cd "$APP" && git init -q && git add -A \

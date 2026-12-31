@@ -17,7 +17,7 @@
 #
 # Reads config/QR files from <output_dir> and these env vars (callers set them,
 # and pre-resolve the two whose SOURCE differs by context):
-#   SERVER_IP DOMAIN PORT_SS DNSTT_SUBDOMAIN SLIPSTREAM_SUBDOMAIN CDN_DOMAIN
+#   SERVER_IP DOMAIN PORT_SS DNSTT_SUBDOMAIN CDN_DOMAIN
 #   DNSTT_PUBKEY  (host: outputs/dnstt/server.pub · container: state keys)
 #   USER_PASSWORD (host: trusttunnel.json/credentials · container: already set)
 #   IS_DEMO_USER + ENABLE_* (container demo user only)
@@ -48,7 +48,6 @@ render_bundle_readme() {
     RB_GENERATED_DATE="$generated_date" \
     RB_DNSTT_DOMAIN="${DNSTT_SUBDOMAIN:-t}.${DOMAIN:-}" \
     RB_DNSTT_PUBKEY="${DNSTT_PUBKEY:-}" \
-    RB_SLIPSTREAM_DOMAIN="${SLIPSTREAM_SUBDOMAIN:-s}.${DOMAIN:-}" \
     RB_CDN_DOMAIN="${CDN_DOMAIN:-}" \
     RB_USER_PASSWORD="${USER_PASSWORD:-}" \
     RB_IS_DEMO_USER="${IS_DEMO_USER:-false}" \

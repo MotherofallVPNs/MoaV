@@ -142,7 +142,7 @@ jobs:
             # Disable protocols that need a domain cert or DNS delegation so
             # their services don't crash-loop without one.
             sed -i "s|^DOMAIN=.*|DOMAIN=|" .env
-            for p in TROJAN ANYTLS HYSTERIA2 DNSTT SLIPSTREAM MASTERDNS TRUSTTUNNEL XDNS; do
+            for p in TROJAN ANYTLS HYSTERIA2 DNSTT MASTERDNS TRUSTTUNNEL XDNS; do
               sed -i "s|^ENABLE_${p}=.*|ENABLE_${p}=false|" .env
             done
           else
@@ -522,7 +522,7 @@ jobs:
             done
             # Never donatable, whatever the server runs.
             deny "$u" trusttunnel.toml trusttunnel.json masterdns-client_config.toml \
-                      xdns-config.json slipstream-client.conf dnstt-server.pub \
+                      xdns-config.json dnstt-server.pub \
                       telegram-proxy-link.txt cdn-vless.txt
             for w in moav-*-wg.conf moav-*-awg.conf; do
               if compgen -G "outputs/bundles/$u/$w" >/dev/null; then
@@ -974,7 +974,7 @@ jobs:
           sed -i "s|^DOMAIN=.*|DOMAIN=|" .env
           sed -i "s|^ADMIN_PASSWORD=.*|ADMIN_PASSWORD=${MOAV_ADMIN_PASSWORD}|" .env
           [ -n "${MOAV_SERVER_IP:-}" ] && sed -i "s|^SERVER_IP=.*|SERVER_IP=${MOAV_SERVER_IP}|" .env
-          for p in TROJAN ANYTLS HYSTERIA2 DNSTT SLIPSTREAM MASTERDNS TRUSTTUNNEL XDNS; do
+          for p in TROJAN ANYTLS HYSTERIA2 DNSTT MASTERDNS TRUSTTUNNEL XDNS; do
             sed -i "s|^ENABLE_${p}=.*|ENABLE_${p}=false|" .env
           done
           grep -q '^INITIAL_USERS=' .env && sed -i "s|^INITIAL_USERS=.*|INITIAL_USERS=1|" .env || echo "INITIAL_USERS=1" >> .env

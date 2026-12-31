@@ -44,7 +44,7 @@ OPTIONS:
     -p, --protocol P    Protocol to use (default: auto)
                         Options: auto, reality, trojan, hysteria2, xhttp,
                                  wireguard, trusttunnel, amneziawg,
-                                 psiphon, tor, dnstt, slipstream
+                                 psiphon, tor, dnstt
     -s, --server HOST   Override server address (default: from config)
     --socks-port PORT   SOCKS5 proxy port (default: 1080)
     --http-port PORT    HTTP proxy port (default: 8080)
@@ -62,7 +62,6 @@ PROTOCOL PRIORITY (auto mode):
     7. AmneziaWG         - Obfuscated WireGuard
     8. Tor/Snowflake     - Ultimate fallback
     9. dnstt             - DNS tunnel (slow but hard to block)
-   10. Slipstream        - QUIC-over-DNS
 
 EXAMPLES:
     # Test all services for user 'joe'

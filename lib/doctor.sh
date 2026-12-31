@@ -495,7 +495,6 @@ doctor_check_dns() {
     local domain=""
     local server_ip=""
     local dnstt_enabled=false
-    local slipstream_enabled=false
     local cdn_subdomain=""
     local cdn_domain=""
     local cdn_host=""
@@ -542,9 +541,6 @@ doctor_check_dns() {
     if doctor_is_enabled "$(get_env_val "ENABLE_DNSTT" "$env_file" "true")"; then
         dnstt_enabled=true
     fi
-    if doctor_is_enabled "$(get_env_val "ENABLE_SLIPSTREAM" "$env_file" "false")"; then
-        slipstream_enabled=true
-    fi
 
     local xdns_pre_enabled=""
     xdns_pre_enabled=$(get_env_val "ENABLE_XDNS" "$env_file" "true")
@@ -552,7 +548,7 @@ doctor_check_dns() {
     local masterdns_pre_enabled=""
     masterdns_pre_enabled=$(get_env_val "ENABLE_MASTERDNS" "$env_file" "true")
 
-    if [[ "$dnstt_enabled" == "true" || "$slipstream_enabled" == "true" || "$masterdns_pre_enabled" == "true" || "$xdns_pre_enabled" == "true" ]]; then
+    if [[ "$dnstt_enabled" == "true" || "$masterdns_pre_enabled" == "true" || "$xdns_pre_enabled" == "true" ]]; then
         local dns_host="dns.${domain}"
         if [[ -n "$server_ip" ]]; then
             if ! doctor_check_a_record "DNS nameserver A record" "$dns_host" "$server_ip" "set A dns -> ${server_ip} (DNS only)"; then
@@ -566,15 +562,6 @@ doctor_check_dns() {
             local dnstt_subdomain=""
             dnstt_subdomain=$(get_env_val "DNSTT_SUBDOMAIN" "$env_file" "t")
             if ! doctor_check_ns_record "dnstt NS record" "${dnstt_subdomain}.${domain}" "$dns_host" "set NS ${dnstt_subdomain} -> ${dns_host}"; then
-                failures=$((failures + 1))
-            fi
-        fi
-
-        if [[ "$slipstream_enabled" == "true" ]]; then
-            warn "ENABLE_SLIPSTREAM=true: Slipstream is deprecated and no longer routed by dns-router. Move users to MasterDNS or dnstt, then set ENABLE_SLIPSTREAM=false."
-            local slipstream_subdomain=""
-            slipstream_subdomain=$(get_env_val "SLIPSTREAM_SUBDOMAIN" "$env_file" "s")
-            if ! doctor_check_ns_record "Slipstream NS record" "${slipstream_subdomain}.${domain}" "$dns_host" "set NS ${slipstream_subdomain} -> ${dns_host}"; then
                 failures=$((failures + 1))
             fi
         fi
@@ -711,7 +698,6 @@ doctor_check_services() {
         ["ENABLE_AMNEZIAWG"]="amneziawg"
         ["ENABLE_TELEMT"]="telemt"
         ["ENABLE_DNSTT"]="dnstt"
-        ["ENABLE_SLIPSTREAM"]="slipstream"
         ["ENABLE_TRUSTTUNNEL"]="trusttunnel"
         ["ENABLE_LANTERN"]="lantern"
         ["ENABLE_CONDUIT"]="psiphon-conduit"
@@ -811,7 +797,6 @@ doctor_check_config() {
     # Each entry: "ENABLE_VAR:service_name:key_path1,key_path2,..."
     local state_key_specs=(
         "ENABLE_DNSTT:dnstt:/state/keys/dnstt-server.key.hex,/state/keys/dnstt-server.pub.hex"
-        "ENABLE_SLIPSTREAM:slipstream:/state/keys/slipstream-cert.pem,/state/keys/slipstream-key.pem"
         "ENABLE_WIREGUARD:wireguard:/state/keys/wg-server.key,/state/keys/wg-server.pub"
         "ENABLE_AMNEZIAWG:amneziawg:/state/keys/awg-server.key,/state/keys/awg-server.pub"
     )
@@ -921,13 +906,12 @@ doctor_check_ports() {
     )
 
     # Check port 53 availability for any enabled DNS tunnel
-    local dnstt_enabled slip_enabled xdns_enabled masterdns_enabled
+    local dnstt_enabled xdns_enabled masterdns_enabled
     dnstt_enabled=$(get_env_val "ENABLE_DNSTT" "$env_file" "true")
-    slip_enabled=$(get_env_val "ENABLE_SLIPSTREAM" "$env_file" "false")
     masterdns_enabled=$(get_env_val "ENABLE_MASTERDNS" "$env_file" "true")
     xdns_enabled=$(get_env_val "ENABLE_XDNS" "$env_file" "true")
 
-    if [[ "$dnstt_enabled" == "true" || "$slip_enabled" == "true" || "$masterdns_enabled" == "true" || "$xdns_enabled" == "true" ]]; then
+    if [[ "$dnstt_enabled" == "true" || "$masterdns_enabled" == "true" || "$xdns_enabled" == "true" ]]; then
         if port53_conflict_detected; then
             if systemctl is-active systemd-resolved &>/dev/null; then
                 echo -e "    ${RED}✗${NC} Port 53 in use by systemd-resolved (DNS tunnels need it)"

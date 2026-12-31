@@ -124,13 +124,6 @@ cmd_export() {
         cp -a outputs/dnstt/. "$export_dir/outputs/dnstt/" 2>/dev/null || true
     fi
 
-    # 5b. Export slipstream outputs (cert for clients)
-    if [[ -d "outputs/slipstream" ]]; then
-        info "  Exporting slipstream outputs..."
-        mkdir -p "$export_dir/outputs/slipstream"
-        cp -a outputs/slipstream/. "$export_dir/outputs/slipstream/" 2>/dev/null || true
-    fi
-
     # 6. Create manifest
     info "  Creating manifest..."
     cat > "$export_dir/manifest.json" <<EOF
@@ -315,13 +308,8 @@ cmd_import() {
         success "    dnstt outputs imported"
     fi
 
-    # 5b. Import slipstream outputs
-    if [[ -d "$export_dir/outputs/slipstream" ]]; then
-        info "  Importing slipstream outputs..."
-        mkdir -p outputs/slipstream
-        cp -a "$export_dir/outputs/slipstream/." outputs/slipstream/
-        success "    slipstream outputs imported"
-    fi
+    # (Slipstream was removed in 2.6.0; a pre-2.6.0 backup's outputs/slipstream
+    # is intentionally not imported — regenerate-users drops any leftover.)
 
     # Cleanup
     rm -rf "$temp_dir"
@@ -518,12 +506,6 @@ cmd_migrate_ip() {
                 if [[ -f "$user_dir/dnstt-instructions.txt" ]]; then
                     sed -i.bak "s/$old_ip/$new_ip/g" "$user_dir/dnstt-instructions.txt"
                     rm -f "$user_dir/dnstt-instructions.txt.bak"
-                fi
-
-                # Update slipstream instructions
-                if [[ -f "$user_dir/slipstream-instructions.txt" ]]; then
-                    sed -i.bak "s/$old_ip/$new_ip/g" "$user_dir/slipstream-instructions.txt"
-                    rm -f "$user_dir/slipstream-instructions.txt.bak"
                 fi
 
                 # Update AmneziaWG configs (new moav-<server>-awg.conf and legacy)

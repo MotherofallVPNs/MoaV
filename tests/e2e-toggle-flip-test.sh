@@ -230,7 +230,7 @@ miss=""; for f in $on; do has "$want" "$f" || miss="$miss $f"; done
 for f in REALITY ANYTLS XHTTP WIREGUARD; do
     has "$on" "$f" && ok "enabled: $f (on) is listed" || bad "enabled: $f is on but not listed ($on)"
 done
-for f in SLIPSTREAM GOOSERELAY LANTERN; do
+for f in GOOSERELAY LANTERN; do
     has "$on" "$f" && bad "enabled: $f is off in .env.example but listed" || ok "enabled: $f (off) is not listed"
 done
 # The workflow's domainless edit, read from the workflow as e2e-enabled-profiles-test does.
