@@ -83,7 +83,7 @@ applies, a GitHub Security Advisory.
 
 - **Bugs in upstream protocol engines and bundled third-party software**
   (sing-box, Xray-core, WireGuard, AmneziaWG, wstunnel, TrustTunnel, telemt,
-  dnstt, Slipstream, MasterDNS, GooseRelay, Psiphon Conduit, Snowflake,
+  dnstt, MasterDNS, GooseRelay, Psiphon Conduit, Snowflake,
   Prometheus, Grafana, cAdvisor and the rest of the
   [related projects](README.md#related-projects)). Report those to the upstream
   project. Do tell us if MoaV pins a vulnerable version or if our configuration

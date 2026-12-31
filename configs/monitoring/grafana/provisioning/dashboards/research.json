@@ -469,7 +469,7 @@
           "format": "table"
         }
       ],
-      "description": "One row per inbound or transport, with the dashboard that carries its detail. Download is towards the client. The Total column adds up to the Total protocol traffic tile. sing-box rows are its inbounds; mixed is the local SOCKS inbound that dnstt, Slipstream and MasterDNS hand their traffic to, so those three are counted there. Telegram MTProxy reports one figure for both directions, so it has a Total only. TrustTunnel and Telegram appear once their counters exist (TrustTunnel's metrics listener and the Telegram exporter's byte counter are new). GooseRelay keeps no byte counter and appears only in the container table below.",
+      "description": "One row per inbound or transport, with the dashboard that carries its detail. Download is towards the client. The Total column adds up to the Total protocol traffic tile. sing-box rows are its inbounds; mixed is the local SOCKS inbound that dnstt and MasterDNS hand their traffic to, so both are counted there. Telegram MTProxy reports one figure for both directions, so it has a Total only. TrustTunnel and Telegram appear once their counters exist (TrustTunnel's metrics listener and the Telegram exporter's byte counter are new). GooseRelay keeps no byte counter and appears only in the container table below.",
       "transformations": [
         {
           "id": "merge",
@@ -655,7 +655,7 @@
       "targets": [
         {
           "refId": "A",
-          "expr": "label_replace(sum by (name) (max by (name, id) (increase(container_network_receive_bytes_total{name=~\"moav-(sing-box|xray|wireguard|amneziawg|telemt|trusttunnel|dnstt|slipstream|masterdns|gooserelay|wstunnel|dns-router|conduit)\"}[$__range]))), \"container\", \"$1\", \"name\", \"moav-(.+)\")",
+          "expr": "label_replace(sum by (name) (max by (name, id) (increase(container_network_receive_bytes_total{name=~\"moav-(sing-box|xray|wireguard|amneziawg|telemt|trusttunnel|dnstt|masterdns|gooserelay|wstunnel|dns-router|conduit)\"}[$__range]))), \"container\", \"$1\", \"name\", \"moav-(.+)\")",
           "datasource": {
             "type": "prometheus",
             "uid": "prometheus"
@@ -665,7 +665,7 @@
         },
         {
           "refId": "B",
-          "expr": "label_replace(sum by (name) (max by (name, id) (increase(container_network_transmit_bytes_total{name=~\"moav-(sing-box|xray|wireguard|amneziawg|telemt|trusttunnel|dnstt|slipstream|masterdns|gooserelay|wstunnel|dns-router|conduit)\"}[$__range]))), \"container\", \"$1\", \"name\", \"moav-(.+)\")",
+          "expr": "label_replace(sum by (name) (max by (name, id) (increase(container_network_transmit_bytes_total{name=~\"moav-(sing-box|xray|wireguard|amneziawg|telemt|trusttunnel|dnstt|masterdns|gooserelay|wstunnel|dns-router|conduit)\"}[$__range]))), \"container\", \"$1\", \"name\", \"moav-(.+)\")",
           "datasource": {
             "type": "prometheus",
             "uid": "prometheus"
@@ -675,7 +675,7 @@
         },
         {
           "refId": "C",
-          "expr": "label_replace(sum by (name) (max by (name, id) (increase(container_network_receive_bytes_total{name=~\"moav-(sing-box|xray|wireguard|amneziawg|telemt|trusttunnel|dnstt|slipstream|masterdns|gooserelay|wstunnel|dns-router|conduit)\"}[$__range]))), \"container\", \"$1\", \"name\", \"moav-(.+)\") + label_replace(sum by (name) (max by (name, id) (increase(container_network_transmit_bytes_total{name=~\"moav-(sing-box|xray|wireguard|amneziawg|telemt|trusttunnel|dnstt|slipstream|masterdns|gooserelay|wstunnel|dns-router|conduit)\"}[$__range]))), \"container\", \"$1\", \"name\", \"moav-(.+)\")",
+          "expr": "label_replace(sum by (name) (max by (name, id) (increase(container_network_receive_bytes_total{name=~\"moav-(sing-box|xray|wireguard|amneziawg|telemt|trusttunnel|dnstt|masterdns|gooserelay|wstunnel|dns-router|conduit)\"}[$__range]))), \"container\", \"$1\", \"name\", \"moav-(.+)\") + label_replace(sum by (name) (max by (name, id) (increase(container_network_transmit_bytes_total{name=~\"moav-(sing-box|xray|wireguard|amneziawg|telemt|trusttunnel|dnstt|masterdns|gooserelay|wstunnel|dns-router|conduit)\"}[$__range]))), \"container\", \"$1\", \"name\", \"moav-(.+)\")",
           "datasource": {
             "type": "prometheus",
             "uid": "prometheus"
@@ -684,7 +684,7 @@
           "format": "table"
         }
       ],
-      "description": "Bytes on each protocol container's own network interface in the selected time range. Wire traffic, both legs: a proxy's figure here is roughly twice its payload in the table above, plus protocol overhead. It is the only measure for GooseRelay, which keeps no byte counter, and the only per-tunnel measure for dnstt, Slipstream and MasterDNS, whose payload is counted together under sing-box's mixed inbound. Snowflake is absent: it uses the host's network, so its container counters are the whole server's.",
+      "description": "Bytes on each protocol container's own network interface in the selected time range. Wire traffic, both legs: a proxy's figure here is roughly twice its payload in the table above, plus protocol overhead. It is the only measure for GooseRelay, which keeps no byte counter, and the only per-tunnel measure for dnstt and MasterDNS, whose payload is counted together under sing-box's mixed inbound. Snowflake is absent: it uses the host's network, so its container counters are the whole server's.",
       "transformations": [
         {
           "id": "merge",
@@ -736,7 +736,7 @@
       },
       "options": {
         "mode": "markdown",
-        "content": "**Protocol traffic** is payload, counted once by the engine that carried it: sing-box (Clash API), Xray (stats API), WireGuard and AmneziaWG (kernel peer counters), TrustTunnel (its metrics endpoint), Telegram MTProxy (telemt's API), Conduit and Snowflake (their own metrics). The tiles, the table and the pie all read the same counters with `increase()` over the selected range, so they add up to each other and to the per-protocol dashboards.\n\n**Wire traffic** (server network, container network) is what crossed an interface. Every proxied byte crosses twice, and framing, handshakes, retransmits and packet headers ride on top. Expect wire to be 2 to 3 times payload; a much larger gap means traffic no protocol counter saw.\n\n**Not in the protocol total:** GooseRelay (no byte counter; see the container table). **Counted inside sing-box:** dnstt, Slipstream and MasterDNS (they exit through the `mixed` inbound, so adding them again would count them twice). **Counted inside WireGuard:** wstunnel."
+        "content": "**Protocol traffic** is payload, counted once by the engine that carried it: sing-box (Clash API), Xray (stats API), WireGuard and AmneziaWG (kernel peer counters), TrustTunnel (its metrics endpoint), Telegram MTProxy (telemt's API), Conduit and Snowflake (their own metrics). The tiles, the table and the pie all read the same counters with `increase()` over the selected range, so they add up to each other and to the per-protocol dashboards.\n\n**Wire traffic** (server network, container network) is what crossed an interface. Every proxied byte crosses twice, and framing, handshakes, retransmits and packet headers ride on top. Expect wire to be 2 to 3 times payload; a much larger gap means traffic no protocol counter saw.\n\n**Not in the protocol total:** GooseRelay (no byte counter; see the container table). **Counted inside sing-box:** dnstt and MasterDNS (they exit through the `mixed` inbound, so adding them again would count them twice). **Counted inside WireGuard:** wstunnel."
       }
     },
     {

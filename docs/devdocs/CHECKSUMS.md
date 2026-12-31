@@ -152,8 +152,6 @@ append `<sha256>  <version>/<asset>`. The `actual=` field of the
 
 ## Not covered here
 
-- **Slipstream** (`Dockerfile.slipstream`, `Dockerfile.client`) pins its frozen
-  release inline.
 - **Snowflake** takes its binary from the upstream image
   `thetorproject/snowflake-proxy:v<version>`, which is pulled by tag.
 - Package managers (`apt`, `apk`, `pip`, Go modules) and base images by tag.
