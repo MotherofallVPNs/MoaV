@@ -13,7 +13,6 @@ source /app/lib/xray.sh
 source /app/lib/wireguard.sh
 source /app/lib/amneziawg.sh
 source /app/lib/dnstt.sh
-source /app/lib/slipstream.sh
 source /app/lib/masterdns.sh
 source /app/lib/gooserelay.sh
 source /app/lib/telemt.sh
@@ -115,7 +114,6 @@ domain_required=false
 [[ "${ENABLE_ANYTLS:-false}" == "true" ]] && domain_required=true
 [[ "${ENABLE_HYSTERIA2:-true}" == "true" ]] && domain_required=true
 [[ "${ENABLE_DNSTT:-true}" == "true" ]] && domain_required=true
-[[ "${ENABLE_SLIPSTREAM:-false}" == "true" ]] && domain_required=true
 [[ "${ENABLE_MASTERDNS:-true}" == "true" ]] && domain_required=true
 [[ "${ENABLE_TRUSTTUNNEL:-true}" == "true" ]] && domain_required=true
 
@@ -133,7 +131,6 @@ if [[ "$domain_required" == "true" ]] && [[ -z "${DOMAIN:-}" ]]; then
     log_error "    ENABLE_ANYTLS=false"
     log_error "    ENABLE_HYSTERIA2=false"
     log_error "    ENABLE_DNSTT=false"
-    log_error "    ENABLE_SLIPSTREAM=false"
     log_error "    ENABLE_MASTERDNS=false"
     log_error "    ENABLE_TRUSTTUNNEL=false"
     log_error ""
@@ -370,8 +367,6 @@ export ENABLE_HYSTERIA2="${ENABLE_HYSTERIA2:-true}"
 export ENABLE_WIREGUARD="${ENABLE_WIREGUARD:-true}"
 export ENABLE_AMNEZIAWG="${ENABLE_AMNEZIAWG:-true}"
 export ENABLE_DNSTT="${ENABLE_DNSTT:-true}"
-export ENABLE_SLIPSTREAM="${ENABLE_SLIPSTREAM:-false}"
-export SLIPSTREAM_SUBDOMAIN="${SLIPSTREAM_SUBDOMAIN:-s}"
 export ENABLE_MASTERDNS="${ENABLE_MASTERDNS:-true}"
 export MASTERDNS_SUBDOMAIN="${MASTERDNS_SUBDOMAIN:-m}"
 export MASTERDNS_PUBLIC_SUBDOMAIN="${MASTERDNS_PUBLIC_SUBDOMAIN:-}"
@@ -552,25 +547,6 @@ if [[ "${ENABLE_DNSTT:-true}" == "true" ]]; then
     fi
 else
     log_info "dnstt is disabled, skipping configuration"
-fi
-
-# -----------------------------------------------------------------------------
-# Generate Slipstream config (before creating users)
-# -----------------------------------------------------------------------------
-if [[ "${ENABLE_SLIPSTREAM:-false}" == "true" ]]; then
-    log_info "Generating Slipstream configuration..."
-    if generate_slipstream_config; then
-        log_info "Slipstream configuration complete"
-        if [[ -f "$STATE_DIR/keys/slipstream-cert.pem" ]]; then
-            log_info "Slipstream certificate verified"
-        else
-            log_error "Slipstream certificate NOT found after generation!"
-        fi
-    else
-        log_error "Slipstream configuration FAILED"
-    fi
-else
-    log_info "Slipstream is disabled, skipping configuration"
 fi
 
 # -----------------------------------------------------------------------------

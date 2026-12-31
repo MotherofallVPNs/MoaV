@@ -11,7 +11,6 @@ source /app/lib/keys.sh
 source /app/lib/wireguard.sh
 source /app/lib/amneziawg.sh
 source /app/lib/dnstt.sh
-source /app/lib/slipstream.sh
 source /app/lib/masterdns.sh
 source /app/lib/gooserelay.sh
 source /app/lib/telemt.sh
@@ -660,19 +659,10 @@ else
 fi
 
 # -----------------------------------------------------------------------------
-# Generate Slipstream instructions (if enabled)
+# Slipstream was removed in 2.6.0 (upstream archived). Strip any leftover
+# Slipstream material so regenerated bundles omit it (only on force-regenerate).
 # -----------------------------------------------------------------------------
-if [[ "${ENABLE_SLIPSTREAM:-false}" == "true" ]]; then
-    if [[ -f "$OUTPUT_DIR/slipstream-cert.pem" ]] && [[ "$FORCE_REGENERATE" != "force" ]]; then
-        log_info "  - Slipstream instructions exist, skipping"
-    else
-        BUNDLE_CHANGED=true
-        slipstream_generate_client_instructions "$USER_ID" "$OUTPUT_DIR"
-        log_info "  - Slipstream instructions generated"
-    fi
-else
-    remove_disabled Slipstream "$OUTPUT_DIR"/slipstream*
-fi
+remove_disabled Slipstream "$OUTPUT_DIR"/slipstream*
 
 # -----------------------------------------------------------------------------
 # Generate MasterDNS instructions (if enabled) — MahsaNG v16 component

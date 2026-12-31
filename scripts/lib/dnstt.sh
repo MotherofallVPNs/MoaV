@@ -138,7 +138,6 @@ EOF
 # server file, so BOTH claimed dnstt for every user -- including donated users,
 # who are provisioned with dnstt off. A per-user file makes dnstt behave like
 # every other protocol, and users need this key for their client anyway.
-# Slipstream already does exactly this with its server cert.
 dnstt_write_client_pubkey() {   # <output-dir> <pubkey>
     local output_dir="$1" pubkey="$2"
     [[ -n "$output_dir" && -n "$pubkey" ]] || return 1

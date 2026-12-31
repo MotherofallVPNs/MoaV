@@ -203,7 +203,7 @@ services:
       - all
 
   # ===========================================================================
-  # DNS TUNNELS (dnstunnel profile): dns-router + dnstt + masterdns (+ deprecated slipstream)
+  # DNS TUNNELS (dnstunnel profile): dns-router + dnstt + masterdns
   # ===========================================================================
 
   # DNS Router: Routes DNS queries to dnstt/masterdns/xdns by domain suffix
@@ -227,8 +227,6 @@ services:
       - MASTERDNS_DOMAIN=${MASTERDNS_SUBDOMAIN:-m}.${DOMAIN}${MASTERDNS_PUBLIC_SUBDOMAIN:+,${MASTERDNS_PUBLIC_SUBDOMAIN}.${DOMAIN}}
       - XDNS_DOMAIN=${XDNS_SUBDOMAIN:-x}.${DOMAIN}
       - ENABLE_DNSTT=${ENABLE_DNSTT:-true}
-      # Only read to warn: Slipstream is no longer routed.
-      - ENABLE_SLIPSTREAM=${ENABLE_SLIPSTREAM:-false}
       - ENABLE_MASTERDNS=${ENABLE_MASTERDNS:-true}
       - ENABLE_XDNS=${ENABLE_XDNS:-true}
       - XDNS_BACKEND=xray:5355
@@ -272,40 +270,6 @@ services:
       - DNSTT_UPSTREAM=sing-box:1080
       - TZ=${TZ:-UTC}
       - GODEBUG=multipathtcp=0
-    cap_drop:
-      - ALL
-    security_opt:
-      - no-new-privileges:true
-    read_only: true
-    tmpfs:
-      - /tmp:rw,noexec,size=10m
-    mem_limit: 128m
-    cpus: 0.5
-    profiles:
-      - dnstunnel
-      - all
-
-  # Slipstream: QUIC-over-DNS tunnel. DEPRECATED: off by default and no longer
-  # routed by dns-router (upstream archived); removed in a later release.
-  slipstream:
-    build:
-      context: .
-      dockerfile: dockerfiles/Dockerfile.slipstream
-      args:
-        SLIPSTREAM_VERSION: ${SLIPSTREAM_VERSION:-2026.04.22.1}
-    container_name: moav-slipstream
-    restart: unless-stopped
-    logging: *default-logging
-    networks:
-      - moav_net
-    expose:
-      - "5354"
-    volumes:
-      - moav_state:/state
-    environment:
-      - SLIPSTREAM_DOMAIN=${SLIPSTREAM_SUBDOMAIN:-s}.${DOMAIN}
-      - SLIPSTREAM_UPSTREAM=sing-box:1080
-      - TZ=${TZ:-UTC}
     cap_drop:
       - ALL
     security_opt:
@@ -1610,8 +1574,6 @@ services:
       - HYSTERIA2_OBFS_TYPE=${HYSTERIA2_OBFS_TYPE:-salamander}
       - ENABLE_WIREGUARD=${ENABLE_WIREGUARD:-true}
       - ENABLE_DNSTT=${ENABLE_DNSTT:-true}
-      - ENABLE_SLIPSTREAM=${ENABLE_SLIPSTREAM:-false}
-      - SLIPSTREAM_SUBDOMAIN=${SLIPSTREAM_SUBDOMAIN:-s}
       - ENABLE_TRUSTTUNNEL=${ENABLE_TRUSTTUNNEL:-true}
       - ENABLE_TELEMT=${ENABLE_TELEMT:-true}
       - PORT_TELEMT=${PORT_TELEMT:-993}
@@ -1676,7 +1638,6 @@ services:
         WSTUNNEL_VERSION: ${WSTUNNEL_VERSION:-11.1.0}
         TRUSTTUNNEL_CLIENT_VERSION: ${TRUSTTUNNEL_CLIENT_VERSION:-1.3.0}
         AWGTOOLS_VERSION: ${AWGTOOLS_VERSION:-3.1.20260812}
-        SLIPSTREAM_VERSION: ${SLIPSTREAM_VERSION:-2026.04.22.1}
         DNSTT_VERSION: ${DNSTT_VERSION:-v1.20260501.0}
         LANTERN_VERSION: ${LANTERN_VERSION:-0.0.256}
     container_name: moav-client

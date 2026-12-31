@@ -46,12 +46,12 @@ model is retired.)
 
 ### Slipstream (removed) and the reserved slot
 
-Slipstream (`s.` → `slipstream:5354`) was removed from the router on
-2026-11-23: its upstream (slipstream-rust) is archived, and MasterDNS plus
-dnstt cover the same use case. `ENABLE_SLIPSTREAM=true` left over in an old
-`.env` is ignored here (the router logs a warning) and queries for the `s.`
-subdomain are dropped. `buildRoutes()` keeps a commented placeholder where a
-future DNS-tunnel backend can plug in with the same shape as the others: an
+Slipstream was removed from MoaV in 2.6.0 because its upstream project
+(slipstream-rust) is archived; MasterDNS and dnstt cover the same use case. A
+leftover `ENABLE_SLIPSTREAM=true` in an old `.env` is harmless — the router
+never reads it, so no route is added and queries for the old `s.` subdomain are
+dropped. `buildRoutes()` keeps a commented placeholder where a future
+DNS-tunnel backend can plug in with the same shape as the others: an
 `ENABLE_*` gate, a `*_DOMAIN`, an overridable `*_BACKEND`, and a subdomain
 that does not overlap any existing route.
 

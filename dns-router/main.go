@@ -119,11 +119,8 @@ func buildRoutes() ([]Route, error) {
 		log.Printf("[dns-router] Route: *.%s -> %s (dnstt)", domain, backend)
 	}
 
-	// Reserved slot (was Slipstream, removed 2026-11-23): a future DNS-tunnel backend
-	// plugs in here, shaped like dnstt (ENABLE_*, *_DOMAIN, *_BACKEND, unique suffix).
-	if strings.ToLower(os.Getenv("ENABLE_SLIPSTREAM")) == "true" {
-		log.Printf("[dns-router] WARNING: ENABLE_SLIPSTREAM=true is ignored: Slipstream is deprecated and no longer routed. Move clients to MasterDNS or dnstt.")
-	}
+	// Reserved slot: a future DNS-tunnel backend plugs in here, shaped like dnstt
+	// (ENABLE_*, *_DOMAIN, *_BACKEND, unique non-overlapping suffix).
 
 	enableMasterdns := strings.ToLower(envOr("ENABLE_MASTERDNS", "true"))
 	if enableMasterdns == "true" {

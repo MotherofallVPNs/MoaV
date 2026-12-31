@@ -4,8 +4,7 @@ set -euo pipefail
 # =============================================================================
 # DNS Router Entrypoint
 # Routes DNS queries to dnstt, MasterDNS, and/or XDNS backends by domain
-# suffix. All tunnels can run simultaneously on port 53. Slipstream is
-# deprecated and no longer routed (ENABLE_SLIPSTREAM is ignored here).
+# suffix. All tunnels can run simultaneously on port 53.
 # =============================================================================
 
 echo "================================================"
@@ -14,14 +13,8 @@ echo "================================================"
 
 # Validate at least one backend is enabled
 ENABLE_DNSTT="${ENABLE_DNSTT:-true}"
-ENABLE_SLIPSTREAM="${ENABLE_SLIPSTREAM:-false}"
 ENABLE_MASTERDNS="${ENABLE_MASTERDNS:-true}"
 ENABLE_XDNS="${ENABLE_XDNS:-true}"
-
-if [[ "$ENABLE_SLIPSTREAM" == "true" ]]; then
-    echo "[WARN] ENABLE_SLIPSTREAM=true is ignored: Slipstream is deprecated and no longer routed."
-    echo "       Move clients to MasterDNS or dnstt, then set ENABLE_SLIPSTREAM=false."
-fi
 
 if [[ "$ENABLE_DNSTT" != "true" && "$ENABLE_MASTERDNS" != "true" && "$ENABLE_XDNS" != "true" ]]; then
     echo "[ERROR] All DNS tunnel backends are disabled. Nothing to route."

@@ -31,7 +31,6 @@ source scripts/lib/keys.sh
 source scripts/lib/amneziawg.sh   # AWG_CONFIG_DIR is re-set to the host path below
 source scripts/lib/bundle-readme.sh
 source scripts/lib/dnstt.sh
-source scripts/lib/slipstream.sh
 source scripts/lib/masterdns.sh
 source scripts/lib/gooserelay.sh
 source scripts/lib/telemt.sh
@@ -299,7 +298,6 @@ publish_to_state_keys() {   # <published-host-file> <state-key-filename>
     cp "$src" "$dst" 2>/dev/null || return 1
 }
 _hydrated=0
-publish_to_state_keys "outputs/slipstream/cert.pem"       "slipstream-cert.pem"   && _hydrated=1
 publish_to_state_keys "outputs/masterdns/encrypt_key.txt" "masterdns-encrypt.key" && _hydrated=1
 # a root cp leaves 640 root:root; uid 2000 must be able to read these
 [[ "$_hydrated" == "1" ]] && secure_state_keys "$STATE_DIR/keys"
@@ -479,16 +477,9 @@ echo ""
 # is enabled and its key/config is present. ($STATE_DIR + the host lib config
 # dirs are set above, before the per-user loop.)
 
-if [[ "${ENABLE_SLIPSTREAM:-false}" == "true" ]]; then
-    if [[ -f "$STATE_DIR/keys/slipstream-cert.pem" ]]; then
-        if slipstream_generate_client_instructions "$USERNAME" "$OUTPUT_DIR"; then
-            log_info "✓ Slipstream instructions generated"
-        fi
-    else
-        log_warn "Slipstream is enabled but its certificate was not found — bundle will not include it"
-        log_warn "  looked in $STATE_DIR/keys/slipstream-cert.pem and outputs/slipstream/cert.pem; run 'moav bootstrap' to publish it"
-    fi
-fi
+# Slipstream was removed in 2.6.0 (upstream archived); strip any leftover
+# material from a previously generated bundle so re-packaged bundles omit it.
+rm -f "$OUTPUT_DIR"/slipstream* 2>/dev/null || true
 
 if [[ "${ENABLE_MASTERDNS:-true}" == "true" ]]; then
     if [[ -s "$STATE_DIR/keys/masterdns-encrypt.key" ]]; then

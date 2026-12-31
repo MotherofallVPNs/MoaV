@@ -23,7 +23,7 @@ generate_gooserelay_config() {
     # re-bootstraps; the exact same value must be set in the client config.
     if [[ ! -s "$key_file" ]] || [[ $(tr -d '\n\r ' < "$key_file" | wc -c | tr -d ' ') -ne 64 ]]; then
         log_info "Generating GooseRelay tunnel key (64-char hex / AES-256)"
-        # No chmod: follow the repo convention (dnstt/Slipstream state keys) so
+        # No chmod: follow the repo convention (dnstt state keys) so
         # the unprivileged `moav` user in the service container can read it.
         openssl rand -hex 32 | tr -d '\n' > "$key_file"
     fi
@@ -37,7 +37,7 @@ generate_gooserelay_config() {
     tunnel_key=$(tr -d '\n\r ' < "$key_file")
 
     # Route outbound through sing-box's mixed SOCKS inbound so GooseRelay
-    # egress matches dnstt/Slipstream/MasterDNS.
+    # egress matches dnstt/MasterDNS.
     cat > "$GOOSERELAY_CONFIG_DIR/server_config.json" <<EOF
 {
   "server_host": "0.0.0.0",
