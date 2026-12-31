@@ -53,17 +53,15 @@ grep -qE 'publish_to_state_keys .*slipstream|ENABLE_SLIPSTREAM|source .*slipstre
     || ok "user-add no longer hydrates or enables the removed Slipstream"
 
 # --- a missing key must warn, not skip in silence ---------------------------
-for proto in MasterDNS; do
-    if awk -v p="$proto" '
-        $0 ~ ("ENABLE_" toupper(p)) {inblock=1}
-        inblock && /log_warn/ {found=1}
-        inblock && /^fi$/ {inblock=0}
-        END {exit !found}' "$ua"; then
-        ok "$proto logs a warning when enabled but keyless"
-    else
-        bad "$proto still skips silently when its key is missing"
-    fi
-done
+if awk '
+    /ENABLE_MASTERDNS/ {inblock=1}
+    inblock && /log_warn/ {found=1}
+    inblock && /^fi$/ {inblock=0}
+    END {exit !found}' "$ua"; then
+    ok "MasterDNS logs a warning when enabled but keyless"
+else
+    bad "MasterDNS still skips silently when its key is missing"
+fi
 
 # --- exercise the hydration for real ----------------------------------------
 # Simulate a host layout: published files present, state/keys absent.
