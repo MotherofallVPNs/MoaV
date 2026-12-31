@@ -102,7 +102,7 @@ run_generator() {   # <lib> -> exit code, with an empty STATE_DIR
     return $rc
 }
 
-for lib in slipstream masterdns gooserelay trusttunnel dnstt; do
+for lib in masterdns gooserelay trusttunnel dnstt; do
     if run_generator "$lib"; then
         ok "$lib survives an empty state dir"
     else

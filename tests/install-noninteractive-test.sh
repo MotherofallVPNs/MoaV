@@ -130,7 +130,7 @@ printf '%s' "$out" | grep -q 'already set' && ok "re-run says what it kept" || b
 rm -f "$ENVF"
 out=$(run_case MOAV_DOMAINLESS=1 MOAV_ADMIN_PASSWORD="$SECRET_PW" ENABLE_TROJAN=true -- 'ni_validate && ni_configure_env' 2>&1); rc=$?
 [[ $rc -eq 0 ]] || bad "domainless: rc=$rc $out"
-for k in ENABLE_TROJAN ENABLE_ANYTLS ENABLE_HYSTERIA2 ENABLE_DNSTT ENABLE_SLIPSTREAM ENABLE_MASTERDNS ENABLE_XDNS ENABLE_TRUSTTUNNEL; do
+for k in ENABLE_TROJAN ENABLE_ANYTLS ENABLE_HYSTERIA2 ENABLE_DNSTT ENABLE_MASTERDNS ENABLE_XDNS ENABLE_TRUSTTUNNEL; do
     [[ "$(get_env_val "$k" "$ENVF")" == "false" ]] || bad "domainless left $k=$(get_env_val "$k" "$ENVF")"
 done
 [[ "$(get_env_val ENABLE_TROJAN "$ENVF")" == "false" ]] && ok "domainless disables the certificate-dependent set (explicit true overridden with a warning)" || true

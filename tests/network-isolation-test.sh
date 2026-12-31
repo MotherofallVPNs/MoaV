@@ -14,7 +14,7 @@
 # Only admin needs it.
 #
 # The data plane must be untouched: wstunnel -> moav-wireguard:51820,
-# dnstt/slipstream -> sing-box:1080 all stay on moav_net.
+# dnstt -> sing-box:1080 all stay on moav_net.
 set -uo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -58,7 +58,7 @@ awk '/^  moav_mgmt:/{f=1} f&&/internal: true/{found=1} f&&/^  [a-z]/&&!/moav_mgm
 
 # DATA PLANE UNCHANGED. These are the chains that carry real VPN traffic between
 # containers; a network split that broke any of them would break users.
-for pair in "wstunnel:moav-wireguard:51820" "dnstt:sing-box:1080" "slipstream:sing-box:1080"; do
+for pair in "wstunnel:moav-wireguard:51820" "dnstt:sing-box:1080"; do
     svc="${pair%%:*}"; target="${pair#*:}"
     nets=$(svc_networks "$svc" | tr '\n' ' ')
     if [[ "$nets" == *moav_net* ]]; then
@@ -69,7 +69,7 @@ for pair in "wstunnel:moav-wireguard:51820" "dnstt:sing-box:1080" "slipstream:si
 done
 
 # And no protocol container may be on the management network.
-for svc in sing-box xray wireguard amneziawg wstunnel dnstt slipstream masterdns \
+for svc in sing-box xray wireguard amneziawg wstunnel dnstt masterdns \
            gooserelay trusttunnel telemt snowflake psiphon-conduit grafana; do
     nets=$(svc_networks "$svc" | tr '\n' ' ')
     [[ -n "$nets" && "$nets" == *moav_mgmt* ]] \

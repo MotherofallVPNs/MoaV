@@ -130,7 +130,7 @@ donate_env=$(
     env | grep -E '^(ENABLE_|CDN_SUBDOMAIN)' | sort
 )
 for want in ENABLE_WIREGUARD=false ENABLE_AMNEZIAWG=false ENABLE_TRUSTTUNNEL=false \
-            ENABLE_GOOSERELAY=false ENABLE_DNSTT=false ENABLE_SLIPSTREAM=false \
+            ENABLE_GOOSERELAY=false ENABLE_DNSTT=false \
             ENABLE_MASTERDNS=false ENABLE_XDNS=false \
             ENABLE_REALITY=true ENABLE_HYSTERIA2=true \
             ENABLE_TROJAN=false ENABLE_SS=false ENABLE_XHTTP=false ENABLE_TELEMT=false; do
@@ -143,7 +143,7 @@ for want in ENABLE_WIREGUARD=false ENABLE_AMNEZIAWG=false ENABLE_TRUSTTUNNEL=fal
 done
 
 # The non-donatable set must stay forced off.
-for p in WIREGUARD AMNEZIAWG TRUSTTUNNEL GOOSERELAY DNSTT SLIPSTREAM MASTERDNS XDNS; do
+for p in WIREGUARD AMNEZIAWG TRUSTTUNNEL GOOSERELAY DNSTT MASTERDNS XDNS; do
     if awk '/^apply_donate_mode\(\)/,/^}/' "$common" | grep -q "ENABLE_$p=false"; then
         ok "donate mode forces ENABLE_$p off"
     else

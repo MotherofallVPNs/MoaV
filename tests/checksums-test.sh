@@ -27,10 +27,9 @@ malformed="$(grep -HnvE '^(#.*|[0-9a-f]{64}  [^ ]+)$' "$SUMS"/*.sha256; grep -Hn
 [ -z "$malformed" ] && ok "pin files are well-formed" || { bad "malformed pin lines:"; sed 's/^/        /' <<<"$malformed"; }
 
 # --- 3. no Dockerfile downloads around the helper -----------------------------
-# Slipstream (server, and its client stage's SHA256SUMS) carries its own inline
-# check; the client HEALTHCHECK curl is a probe, not a download.
+# The client HEALTHCHECK curl is a probe, not a download.
 raw="$(grep -nE '(curl|wget) +["-]|^ADD +https?:' "$ROOT"/dockerfiles/Dockerfile.* \
-        | grep -vE 'Dockerfile\.slipstream:|slipstream|Dockerfile\.client:.*/SHA256SUMS"|CMD curl' || true)"
+        | grep -vE 'CMD curl' || true)"
 [ -z "$raw" ] && ok "no unverified curl/wget/ADD download in dockerfiles/" \
     || { bad "downloads that skip fetch-verified.sh:"; sed 's/^/        /' <<<"$raw"; }
 
