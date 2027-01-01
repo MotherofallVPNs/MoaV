@@ -891,7 +891,7 @@ services:
   docker-proxy:
     # Upstream retired :vX.Y.Z tags; 3.4 is rebuilt weekly, so pin the digest
     # (multi-arch index) and refresh it on each dependency audit.
-    image: tecnativa/docker-socket-proxy:3.4@sha256:027f9fa5ee70be5836eeaa10ce889d7a83f34a8db16a7f412818b92997e0beab
+    image: tecnativa/docker-socket-proxy:3.4@sha256:4b1720d61e834edd1045a6ea10ed1695d86a61b9e84ea4a4fd07069298cc8fd2
     container_name: moav-docker-proxy
     restart: unless-stopped
     logging: *default-logging
